@@ -1,4 +1,5 @@
 import { lrcOffset, lyricTimestamp, lyricWaveWords, parseLrc, plainLyrics, shiftLyrics, type TimedLine } from "./lyrics";
+import { t } from "./i18n";
 
 export type EditableLyricLine = { sourceIndex: number; line: TimedLine; end: number; timed: boolean };
 
@@ -24,12 +25,12 @@ export function editableLyricLines(draft: string, duration: number): EditableLyr
 /** One source-line replacement; absolute word times are written as Enhanced LRC. */
 export function setWordTiming(draft: string, row: EditableLyricLine, starts: number[]): string {
   const words = lyricWaveWords(row.line, row.end);
-  if (!words.length || starts.length !== words.length || starts.some((at, index) => !Number.isFinite(at) || at < 0 || (index > 0 && at < starts[index - 1]))) throw new Error("Keep word times in order. Adjust the previous or next word first.");
-  if (starts.some(at => at >= row.end)) throw new Error("Keep word times before the next lyric line. Adjust the line timestamp in Text if needed.");
+  if (!words.length || starts.length !== words.length || starts.some((at, index) => !Number.isFinite(at) || at < 0 || (index > 0 && at < starts[index - 1]))) throw new Error(t("Keep word times in order. Adjust the previous or next word first."));
+  if (starts.some(at => at >= row.end)) throw new Error(t("Keep word times before the next lyric line. Adjust the line timestamp in Text if needed."));
   const rawLines = draft.split(/\r?\n/);
   const raw = rawLines[row.sourceIndex];
   const offset = lrcOffset(draft);
-  if (starts.some(at => at + offset < 0)) throw new Error("This file's offset puts the word before zero. Adjust the offset in Text first.");
+  if (starts.some(at => at + offset < 0)) throw new Error(t("This file's offset puts the word before zero. Adjust the offset in Text first."));
   const first = Math.max(0, starts[0] + offset);
   const prefix = raw.match(/^(?:\[\d{1,3}:[0-5]\d(?:[.:]\d{1,3})?\])+/)?.[0];
   const tags = prefix ? shiftLyrics(prefix, first - (row.line.at + offset)) : lyricTimestamp(first);

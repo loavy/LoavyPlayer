@@ -1,0 +1,58 @@
+/* ==========================================================================
+   12.7 polish: small app-wide UX fixes, loaded after every other stylesheet.
+   ========================================================================== */
+
+/* A visible keyboard focus ring everywhere. :where() keeps specificity at 0,
+   so components with their own focus style still win. */
+:where(button, a, summary, select, [role="tab"], [role="switch"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Sidebar: when the window is short, the list scrolls with a soft fade
+   instead of items hiding under Settings. */
+.desktopShell .sidebar nav {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
+}
+.desktopShell .sidebar nav::-webkit-scrollbar { width: 6px; }
+
+/* Downloader activity, visible from every page. */
+.sidebar .navDownloadBadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 34px;
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent-ink, var(--accent));
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.desktopShell .sidebar .navDownloadBadge { display: inline-grid; }
+.sidebar .navItem { position: relative; }
+.sidebar .navDownloadDot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  animation: loavyPulse 1.6s ease-in-out infinite;
+}
+@keyframes loavyPulse { 50% { opacity: .45; } }
+
+/* Disabled controls read as disabled, not as broken. */
+:where(button):disabled { cursor: not-allowed; }
+
+/* Toasts sit above the player bar and wrap long messages nicely. */
+.toastNotice { max-width: min(440px, calc(100vw - 32px)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar .navDownloadDot { animation: none; }
+}
+:root[data-motion="reduced"] .sidebar .navDownloadDot { animation: none; }

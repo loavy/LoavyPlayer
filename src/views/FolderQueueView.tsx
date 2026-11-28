@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { audioEngine } from "../lib/audioEngine";
 import { displayArtist, displayTrackTitle } from "../lib/format";
 import type { Track } from "../types";
+import { t } from "../lib/i18n";
 
 type Selection =
   | { kind: "folder"; path: string }
@@ -99,14 +100,14 @@ export function FolderQueueView({ tracks }: { tracks: Track[] }) {
   return (
     <section className="folderQueueView">
       <div className="folderQueueIntro">
-        <div><h2>Choose what plays next</h2><p>Add complete folders or individual songs. Items play in the order shown on the right.</p></div>
+        <div><h2>{t("Choose what plays next")}</h2><p>{t("Add complete folders or individual songs. Items play in the order shown on the right.")}</p></div>
         <button className="primaryAction" onClick={playSelection} disabled={!selectedTracks.length}>
-          <Play size={16} fill="currentColor" /> Play selection
+          <Play size={16} fill="currentColor" /> {t("Play selection")}
         </button>
       </div>
       <div className="folderQueueColumns">
         <section className="folderQueuePanel">
-          <header><Folder size={18} /><div><strong>Folders with songs</strong><small>{folders.length} folders</small></div></header>
+          <header><Folder size={18} /><div><strong>{t("Folders with songs")}</strong><small>{t("{0} folders", folders.length)}</small></div></header>
           <div className="folderQueueList">
             {folders.map(([folder, count]) => {
               const open = expanded.has(folder);
@@ -114,28 +115,28 @@ export function FolderQueueView({ tracks }: { tracks: Track[] }) {
               return (
                 <div className="folderQueueGroup" key={folder}>
                   <div className="folderQueueRow">
-                    <button className="folderQueueExpand" onClick={() => toggleFolder(folder)} aria-label={open ? "Hide songs" : "Show songs"}>
+                    <button className="folderQueueExpand" onClick={() => toggleFolder(folder)} aria-label={open ? t("Hide songs") : t("Show songs")}>
                       {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                     </button>
                     <Folder size={17} fill="currentColor" />
-                    <span title={folder}><strong>{baseName(folder)}</strong><small>{count} songs · {folder}</small></span>
-                    <button className="folderQueueAdd" onClick={() => add({ kind: "folder", path: folder })} title="Add folder"><Plus size={16} /></button>
+                    <span title={folder}><strong>{baseName(folder)}</strong><small>{t("{0} songs · {1}", count, folder)}</small></span>
+                    <button className="folderQueueAdd" onClick={() => add({ kind: "folder", path: folder })} title={t("Add folder")}><Plus size={16} /></button>
                   </div>
                   {open && folderSongs.map((track) => (
                     <div className="folderQueueRow folderQueueSong" key={track.id}>
                       <Music2 size={15} /><span><strong>{displayTrackTitle(track)}</strong><small>{displayArtist(track.artist)}</small></span>
-                      <button className="folderQueueAdd" onClick={() => add({ kind: "track", id: track.id })} title="Add song"><Plus size={16} /></button>
+                      <button className="folderQueueAdd" onClick={() => add({ kind: "track", id: track.id })} title={t("Add song")}><Plus size={16} /></button>
                     </div>
                   ))}
                 </div>
               );
             })}
-            {!folders.length && <p className="muted">Scan your library to find folders and songs.</p>}
+            {!folders.length && <p className="muted">{t("Scan your library to find folders and songs.")}</p>}
           </div>
         </section>
         <section className="folderQueuePanel selected">
-          <header><ListMusic size={18} /><div><strong>Selected to play</strong><small>{selectedTracks.length} unique songs</small></div>
-            {!!selection.length && <button className="folderQueueClear" onClick={() => setSelection([])} title="Clear selection"><Trash2 size={15} /></button>}
+          <header><ListMusic size={18} /><div><strong>{t("Selected to play")}</strong><small>{t("{0} unique songs", selectedTracks.length)}</small></div>
+            {!!selection.length && <button className="folderQueueClear" onClick={() => setSelection([])} title={t("Clear selection")}><Trash2 size={15} /></button>}
           </header>
           <div className="folderQueueList">
             {selection.map((item, index) => {
@@ -143,13 +144,13 @@ export function FolderQueueView({ tracks }: { tracks: Track[] }) {
               return (
                 <div className="folderQueueRow" key={`${item.kind}-${item.kind === "folder" ? item.path : item.id}`}>
                   {item.kind === "folder" ? <Folder size={17} fill="currentColor" /> : <Music2 size={17} />}
-                  <span><strong>{item.kind === "folder" ? baseName(item.path) : track ? displayTrackTitle(track) : "Missing song"}</strong>
-                    <small>{item.kind === "folder" ? `${tracks.filter((candidate) => isInside(parentPath(candidate.path), item.path)).length} songs` : track ? displayArtist(track.artist) : "No longer in library"}</small></span>
-                  <button className="folderQueueAdd" onClick={() => setSelection((current) => current.filter((_, itemIndex) => itemIndex !== index))} title="Remove"><X size={16} /></button>
+                  <span><strong>{item.kind === "folder" ? baseName(item.path) : track ? displayTrackTitle(track) : t("Missing song")}</strong>
+                    <small>{item.kind === "folder" ? t("{0} songs", tracks.filter((candidate) => isInside(parentPath(candidate.path), item.path)).length) : track ? displayArtist(track.artist) : t("No longer in library")}</small></span>
+                  <button className="folderQueueAdd" onClick={() => setSelection((current) => current.filter((_, itemIndex) => itemIndex !== index))} title={t("Remove")}><X size={16} /></button>
                 </div>
               );
             })}
-            {!selection.length && <div className="folderQueueEmpty"><ListMusic size={32} /><strong>Your selection is empty</strong><span>Add folders or songs from the list on the left.</span></div>}
+            {!selection.length && <div className="folderQueueEmpty"><ListMusic size={32} /><strong>{t("Your selection is empty")}</strong><span>{t("Add folders or songs from the list on the left.")}</span></div>}
           </div>
         </section>
       </div>

@@ -252,3 +252,38 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   .miniIconButton { width: 29px; height: 29px; }
   .miniPlayerControls { gap: 16px; }
 }
+
+/* Loavy 13 "Quiet": graphite, monochrome controls, artwork is the colour. */
+:root {
+  --bg: #121214;
+  --shell: #121214;
+  --panel: #18181b;
+  --panel-2: #1f1f23;
+  --panel-3: #2a2a2f;
+  --text: #ededef;
+  --muted: #9a9aa2;
+  --border: #ffffff12;
+  font-family: "Segoe UI Variable Text", "Segoe UI", Inter, ui-sans-serif, system-ui, sans-serif;
+}
+:root[data-theme="light"] {
+  --bg: #f7f7f8;
+  --shell: #f7f7f8;
+  --panel: #ffffff;
+  --panel-2: #efeff1;
+  --panel-3: #e2e2e6;
+  --text: #17171a;
+  --muted: #5f5f68;
+  --border: #0000000f;
+}
+.miniPlayerShell { background: var(--shell); }
+.miniPlayerArtwork { border-radius: 6px; box-shadow: none; }
+.miniPlayerArtwork.placeholder { color: var(--muted); }
+.miniPlayerMetadata strong { font-weight: 600; }
+.miniIconButton:hover:not(:disabled), .miniIconButton.active { color: var(--text); background: var(--panel-2); }
+.miniIconButton.favorite.active { color: var(--text); }
+.miniPlayButton { color: var(--shell); background: var(--text); box-shadow: none; }
+.miniPlayButton:hover:not(:disabled) { background: var(--text); transform: scale(1.04); }
+.miniPlayerSeek input[type="range"]::-webkit-slider-runnable-track {
+  height: 3px;
+  background: linear-gradient(90deg, var(--text) 0 var(--mini-range-progress, 0%), var(--panel-3) var(--mini-range-progress, 0%) 100%);
+}

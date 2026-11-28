@@ -28,6 +28,7 @@ import { displayAlbum, displayArtist, displayTrackTitle } from "./lib/format";
 import type {
   Album,
   Artist,
+  DownloadResult,
   FetcherDescriptor,
   MusicFolder,
   RoomGuestTrack,
@@ -41,9 +42,10 @@ import { audioEngine } from "./lib/audioEngine";
 import { installMouseNavigation, navigation, useNavigation } from "./lib/navigation";
 import { toggleAudioTrackFavorite } from "./lib/favoriteActions";
 import { LibraryActionsProvider, errorMessage, type NoticeTone } from "./lib/LibraryContext";
+import { t } from "./lib/i18n";
 
 function streamTrackFromPlayback(playback: RoomPlaybackState, streamUrl: string): Track {
-  const title = playback.title || "Host stream";
+  const title = playback.title || t("Host stream");
   return {
     id: -Math.abs(playback.trackId || Date.now()),
     path: streamUrl,
@@ -68,7 +70,7 @@ function streamTrackFromPlayback(playback: RoomPlaybackState, streamUrl: string)
 }
 
 function receivedGuestTrack(playback: RoomPlaybackState, path: string): Track {
-  const title = playback.title || path.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || "Guest song";
+  const title = playback.title || path.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || t("Guest song");
   return {
     ...streamTrackFromPlayback(playback, path),
     fileName: path.split(/[\\/]/).pop() || title,
@@ -86,9 +88,9 @@ function trackMatchesPlayback(track: Track, playback: RoomPlaybackState) {
   );
 }
 
-// Afterglow (12.3) default accent. Older default accents move to the new palette; custom colors are kept.
-const DEFAULT_ACCENT = "#f2b661";
-const LEGACY_ACCENTS = new Set(["#88cbd5"]);
+// Quiet (13) default accent. Earlier default accents move to it; custom colors are kept.
+const DEFAULT_ACCENT = "#a3adff";
+const LEGACY_ACCENTS = new Set(["#88cbd5", "#f2b661"]);
 
 function App() {
   const nav = useNavigation();
@@ -120,14 +122,16 @@ function App() {
   const [highContrast, setHighContrast] = useState(() => localStorage.getItem("loavy.highContrast") === "true");
   const [glass, setGlass] = useState(() => localStorage.getItem("loavy.glass") !== "false");
   const [glassOpacity, setGlassOpacity] = useState(() => Math.max(40, Math.min(95, Number(localStorage.getItem("loavy.glassOpacity")) || 65)));
-  const [showTrackFormat, setShowTrackFormat] = useState(() => localStorage.getItem("loavy.showTrackFormat") !== "false");
+  const [showTrackFormat, setShowTrackFormat] = useState(() => localStorage.getItem("loavy.showTrackFormat") === "true");
   const [offlineMode, setOfflineMode] = useState(() => localStorage.getItem("loavy.offlineMode") === "true");
   const [backgroundMode, setBackgroundMode] = useState(false);
   const [compactSidebar, setCompactSidebar] = useState(false);
   const [wideLayout, setWideLayout] = useState(() => window.matchMedia("(min-width: 1100px)").matches);
   const [inspectorMode, setInspectorMode] = useState<InspectorMode>(() => {
+    // 13 starts everyone with the side panel closed once: the queue is one click away in the player.
+    if (!localStorage.getItem("loavy.quietLayout")) { localStorage.setItem("loavy.quietLayout", "1"); return "closed"; }
     const saved = localStorage.getItem("loavy.listeningPanel");
-    return saved === "lyrics" || saved === "closed" ? saved : "queue";
+    return saved === "lyrics" || saved === "queue" ? saved : "closed";
   });
   const [queueModalOpen, setQueueModalOpen] = useState(false);
   const [pinnedAlbums, setPinnedAlbums] = useState<string[]>(() => {
@@ -200,12 +204,12 @@ function App() {
   }, []);
 
   const openAlbum = useCallback((album: string) => {
-    navigation.navigate({ view: "songs", collection: { type: "album", value: album || "Unknown Album" }, playlist: null, folder: null });
+    navigation.navigate({ view: "songs", collection: { type: "album", value: album || t("Unknown Album") }, playlist: null, folder: null });
     setQuery("");
   }, []);
 
   const openArtist = useCallback((artist: string) => {
-    navigation.navigate({ view: "songs", collection: { type: "artist", value: artist || "Unknown Artist" }, playlist: null, folder: null });
+    navigation.navigate({ view: "songs", collection: { type: "artist", value: artist || t("Unknown Artist") }, playlist: null, folder: null });
     setQuery("");
   }, []);
 
@@ -261,7 +265,7 @@ function App() {
       spotify.setRoomBlocked(detail.hostRunning || detail.client.connected);
       roomClientStatusRef.current = detail.client;
       audioEngine.setLocalControlBlocked(detail.client.connected && !detail.client.allowGuestControl, () => {
-        setError("The host does not allow guests to change songs.");
+        setError(t("The host does not allow guests to change songs."));
       });
     }
 
@@ -280,7 +284,7 @@ function App() {
       const client = roomClientStatusRef.current;
       if (!client.connected) return;
       if (!client.allowGuestControl) {
-        setError("The host does not allow guests to change songs.");
+        setError(t("The host does not allow guests to change songs."));
         return;
       }
       const current = audioEngine.snapshot().current;
@@ -318,7 +322,7 @@ function App() {
             audioEngine.setLocalControlBlocked(client.connected && !client.allowGuestControl);
           }
           if (!playback.streamPath || !client.host || !client.port) {
-            setError(`Room sync could not find "${playback.title || "the current track"}" in your local library, and the host did not provide a stream.`);
+            setError(t("Room sync could not find \"{0}\" in your local library, and the host did not provide a stream.", playback.title || "the current track"));
             return;
           }
           const host = client.host.includes(":") ? `[${client.host}]` : client.host;
@@ -345,19 +349,19 @@ function App() {
       }),
       listen<string>("room://kicked", (event) => {
         if (!disposed) {
-          disconnectReason = event.payload || "The host removed you from the Jam.";
+          disconnectReason = event.payload || t("The host removed you from the Jam.");
           setError(disconnectReason);
         }
       }),
       listen<string>("room://error", (event) => {
         if (!disposed) {
-          setError(event.payload || "Room error.");
+          setError(event.payload || t("Room error."));
         }
       }),
       listen("room://disconnected", () => {
         if (!disposed) {
           syncRevision++;
-          setError(disconnectReason || "Jam connection was lost. Rejoin to sync playback again.");
+          setError(disconnectReason || t("Jam connection was lost. Rejoin to sync playback again."));
           disconnectReason = null;
           roomClientStatusRef.current = { connected: false, allowGuestControl: false, host: null, port: null };
           audioEngine.setLocalControlBlocked(false);
@@ -521,6 +525,19 @@ function App() {
     return () => { unlisten.then((callback) => callback()).catch(() => undefined); };
   }, []);
 
+  // Tell the listener when a download finishes while they're elsewhere in the app.
+  const activeViewRef = useRef(activeView);
+  activeViewRef.current = activeView;
+  useEffect(() => {
+    const unlisten = listen<DownloadResult>("download://completed", (event) => {
+      if (activeViewRef.current === "downloader") return;
+      const { downloadedCount, skippedCount = 0, failedCount } = event.payload;
+      const saved = downloadedCount > 0 ? t("{0} {1} downloaded", downloadedCount, downloadedCount === 1 ? t("song") : t("songs")) : skippedCount > 0 ? t("Already downloaded") : t("Download finished");
+      notify(`${saved}${failedCount > 0 ? t(", {0} couldn't be found", failedCount) : ""}.`, "success");
+    });
+    return () => { unlisten.then((callback) => callback()).catch(() => undefined); };
+  }, [notify]);
+
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(null), 3200);
@@ -594,7 +611,7 @@ function App() {
       ].some((value) => value.toLocaleLowerCase().includes(search)));
     }
     if (collectionFilter?.type === "album") {
-      nextTracks = nextTracks.filter((track) => (track.album || "Unknown Album") === collectionFilter.value);
+      nextTracks = nextTracks.filter((track) => (track.album || t("Unknown Album")) === collectionFilter.value);
     }
     if (collectionFilter?.type === "artist") {
       nextTracks = nextTracks.filter((track) => displayArtist(track.artist) === collectionFilter.value);
@@ -702,24 +719,24 @@ function App() {
   }
 
   const title = {
-    home: "Home",
-    stats: "Listening stats",
-    spotify: "Spotify",
-    songs: "Songs",
-    albums: "Albums",
-    artists: "Artists",
-    playlists: "Playlists",
-    folders: "Folders",
-    folderQueue: "Folder Queue",
-    recent: "Recently Played",
-    favorites: "Favorites",
-    room: "Room",
-    downloader: "Downloader",
-    settings: "Settings"
+    home: t("Home"),
+    stats: t("Listening stats"),
+    spotify: t("Spotify"),
+    songs: t("Songs"),
+    albums: t("Albums"),
+    artists: t("Artists"),
+    playlists: t("Playlists"),
+    folders: t("Folders"),
+    folderQueue: t("Folder Queue"),
+    recent: t("Recently Played"),
+    favorites: t("Favorites"),
+    room: t("Room"),
+    downloader: t("Downloader"),
+    settings: t("Settings")
   }[activeView];
 
   function renderView() {
-    if (loading) return <section className="emptyState"><h2>Loading library</h2><p>Preparing the local database.</p></section>;
+    if (loading) return <section className="emptyState"><h2>{t("Loading library")}</h2><p>{t("Preparing the local database.")}</p></section>;
     if (activeView === "home") return <HomeView tracks={tracks} albums={albums} onNavigate={setActiveView} />;
     if (activeView === "stats") return <StatsView tracks={tracks} />;
     if (activeView === "spotify") return <SpotifyView />;
@@ -728,7 +745,7 @@ function App() {
         <AlbumsView
           albums={albums.filter((album) => !deferredQuery.trim() || `${album.title} ${album.artist || ""}`.toLocaleLowerCase().includes(deferredQuery.trim().toLocaleLowerCase()))}
           searching={Boolean(deferredQuery.trim())}
-          onOpenAlbum={(album) => openAlbum(album.title || "Unknown Album")}
+          onOpenAlbum={(album) => openAlbum(album.title || t("Unknown Album"))}
         />
       );
     }
@@ -826,39 +843,39 @@ function App() {
     <div className={`appShell desktopShell${showInspector ? " inspectorOpen" : ""}`} data-sidebar={compactSidebar ? "compact" : "expanded"}>
       <AppAtmosphere />
         <header className="topBar shellToolbar" data-tauri-drag-region>
-          <div className="toolbarBrand" data-tauri-drag-region><AudioLines size={21} /><span>loavy</span><small>PLAYER</small></div>
+          <div className="toolbarBrand" data-tauri-drag-region><AudioLines size={21} /><span>{t("loavy")}</span><small>{t("PLAYER")}</small></div>
           <div className="titleGroup">
             <div className="navigationButtons">
-              <button className="iconButton" onClick={() => navigation.back()} disabled={!nav.canBack} aria-label="Go back" title="Back (mouse back button or Alt+Left)"><ArrowLeft size={17} /></button>
-              <button className="iconButton" onClick={() => navigation.forward()} disabled={!nav.canForward} aria-label="Go forward" title="Forward (mouse forward button or Alt+Right)"><ArrowRight size={17} /></button>
+              <button className="iconButton" onClick={() => navigation.back()} disabled={!nav.canBack} aria-label={t("Go back")} title={t("Back (mouse back button or Alt+Left)")}><ArrowLeft size={17} /></button>
+              <button className="iconButton" onClick={() => navigation.forward()} disabled={!nav.canForward} aria-label={t("Go forward")} title={t("Forward (mouse forward button or Alt+Right)")}><ArrowRight size={17} /></button>
             </div>
-            <button className="iconButton" onClick={() => setCompactSidebar(!compactSidebar)} title="Toggle sidebar" aria-label="Toggle sidebar" aria-expanded={!compactSidebar}>
+            <button className="iconButton" onClick={() => setCompactSidebar(!compactSidebar)} title={t("Toggle sidebar")} aria-label={t("Toggle sidebar")} aria-expanded={!compactSidebar}>
               <SidebarIcon size={18} />
             </button>
             <div className="topBarLocation">
               <h1>{title}</h1>
-              {offlineMode && <span className="connectionBadge">Offline</span>}
+              {offlineMode && <span className="connectionBadge">{t("Offline")}</span>}
             </div>
           </div>
           <div className="topBarSearch">
-            <button className="quickScanButton" onClick={() => void scan()} disabled={scanning} title={scanning ? "Scanning library" : "Quick scan library"} aria-label={scanning ? "Scanning library" : "Quick scan library"}>
+            <button className="quickScanButton" onClick={() => void scan()} disabled={scanning} title={scanning ? t("Scanning library") : t("Quick scan library")} aria-label={scanning ? t("Scanning library") : t("Quick scan library")}>
               <RefreshCw size={17} className={scanning ? "spin" : ""} />
             </button>
             <div className="searchBox">
               <Search size={17} />
-              <input ref={searchInputRef} value={query} onChange={(event) => { setQuery(event.target.value); if (activeView === "home") setActiveView("songs"); }} placeholder="Search your library" aria-label="Search library" />
-              {query ? <button className="searchClear" onClick={() => setQuery("")} aria-label="Clear search"><X size={14} /></button> : <kbd>Ctrl L</kbd>}
+              <input ref={searchInputRef} value={query} onChange={(event) => { setQuery(event.target.value); if (activeView === "home") setActiveView("songs"); }} placeholder={t("Search your library")} aria-label={t("Search library")} />
+              {query ? <button className="searchClear" onClick={() => setQuery("")} aria-label={t("Clear search")}><X size={14} /></button> : <kbd>{t("Ctrl L")}</kbd>}
             </div>
           </div>
           <div className="toolbarPanels" hidden={activeView === "spotify"}>
-            <button className={inspectorMode === "lyrics" ? "iconButton active" : "iconButton"} onClick={() => setInspectorMode((mode) => mode === "lyrics" ? "closed" : "lyrics")} title="Lyrics panel" aria-label="Toggle lyrics panel" aria-pressed={inspectorMode === "lyrics"}><Quote size={17} /></button>
-            <button className={inspectorMode !== "closed" ? "iconButton active" : "iconButton"} onClick={() => setInspectorMode((mode) => mode === "closed" ? "queue" : "closed")} title="Listening panel" aria-label="Toggle listening panel" aria-expanded={inspectorMode !== "closed"}><PanelRight size={18} /></button>
+            <button className={inspectorMode === "lyrics" ? "iconButton active" : "iconButton"} onClick={() => setInspectorMode((mode) => mode === "lyrics" ? "closed" : "lyrics")} title={t("Lyrics panel")} aria-label={t("Toggle lyrics panel")} aria-pressed={inspectorMode === "lyrics"}><Quote size={17} /></button>
+            <button className={inspectorMode !== "closed" ? "iconButton active" : "iconButton"} onClick={() => setInspectorMode((mode) => mode === "closed" ? "queue" : "closed")} title={t("Listening panel")} aria-label={t("Toggle listening panel")} aria-expanded={inspectorMode !== "closed"}><PanelRight size={18} /></button>
           </div>
           <WindowControls />
         </header>
       <Sidebar active={activeView} onSelect={selectView} compact={compactSidebar} albums={albums} pinnedAlbums={pinnedAlbums} currentAlbum={collectionFilter?.type === "album" ? collectionFilter.value : null} onOpenAlbum={openAlbum} onSearch={focusSearch} counts={navigationCounts} />
       <main className="mainPane">
-        {error && <div className="errorBanner" role="alert"><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss error"><X size={16} /></button></div>}
+        {error && <div className="errorBanner" role="alert"><span>{error}</span><button onClick={() => setError(null)} aria-label={t("Dismiss error")}><X size={16} /></button></div>}
         <div className="contentArea">
           <RouteStage routeKey={JSON.stringify([nav.route, deferredQuery, loading])}>
           <div className="persistentViewHost" hidden={activeView !== "room"}><RoomView onError={setError} /></div>
@@ -877,9 +894,9 @@ function App() {
         </div>
       </main>
       {showInspector && <ListeningPanel mode={inspectorMode} onModeChange={setInspectorMode} />}
-      <PlayerBar onQueueToggle={toggleQueue} queueOpen={wideLayout ? inspectorMode === "queue" : queueModalOpen} onLyricsToggle={wideLayout ? () => setInspectorMode((mode) => mode === "lyrics" ? "closed" : "lyrics") : undefined} lyricsOpen={wideLayout && inspectorMode === "lyrics"} />
+      <PlayerBar onQueueToggle={toggleQueue} queueOpen={wideLayout ? inspectorMode === "queue" : queueModalOpen} onLyricsToggle={wideLayout ? () => setInspectorMode((mode) => mode === "lyrics" ? "closed" : "lyrics") : undefined} lyricsOpen={wideLayout && inspectorMode === "lyrics"} libraryTracks={tracks} />
       {queueModalOpen && <QueuePanel onClose={() => setQueueModalOpen(false)} />}
-      {notice && <div className={`toastNotice ${notice.tone}`} role="status"><CheckCircle2 size={17} /><span>{notice.message}</span><button onClick={() => setNotice(null)} aria-label="Dismiss notification"><X size={15} /></button></div>}
+      {notice && <div className={`toastNotice ${notice.tone}`} role="status"><CheckCircle2 size={17} /><span>{notice.message}</span><button onClick={() => setNotice(null)} aria-label={t("Dismiss notification")}><X size={15} /></button></div>}
     </div>
     </LibraryActionsProvider>
   );

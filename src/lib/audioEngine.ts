@@ -1,6 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { RepeatMode, RoomPlaybackState, Track } from "../types";
 import { PlaybackTransport } from "./playbackTransport";
+import { t } from "./i18n";
 
 type Listener = () => void;
 type TrackInput = Track | readonly Track[];
@@ -79,7 +80,7 @@ const DEFAULT_VOLUME = 0.82;
 const SESSION_WRITE_INTERVAL_MS = 5_000;
 const SEEK_WRITE_DEBOUNCE_MS = 700;
 const MAX_PERSISTED_QUEUE_LENGTH = 20_000;
-const BLOCKED_MESSAGE = "Playback controls are managed by the Room host.";
+const BLOCKED_MESSAGE = t("Playback controls are managed by the Room host.");
 
 class AudioEngine {
   private playlistKey: string | null = null;
@@ -1080,7 +1081,7 @@ class AudioEngine {
       this.audio.load();
       this.applyPendingSeek();
     } catch (error) {
-      this.reportPlaybackError(`Could not load this track: ${errorMessage(error)}`);
+      this.reportPlaybackError(t("Could not load this track: {0}", errorMessage(error)));
     }
     this.emit();
   }
@@ -1106,7 +1107,7 @@ class AudioEngine {
     } catch (error) {
       if (generation !== this.loadGeneration) return false;
       this.playing = false;
-      this.reportPlaybackError(`Could not play this track: ${errorMessage(error)}`);
+      this.reportPlaybackError(t("Could not play this track: {0}", errorMessage(error)));
       return false;
     }
   }
@@ -1552,12 +1553,12 @@ function errorMessage(error: unknown) {
 }
 
 function describeMediaError(error: MediaError | null) {
-  if (!error) return "The audio source could not be loaded.";
+  if (!error) return t("The audio source could not be loaded.");
   const reason = {
-    1: "Playback was aborted.",
-    2: "A network error interrupted playback.",
-    3: "The audio file could not be decoded.",
-    4: "This audio format or source is not supported."
-  }[error.code] || "The audio source could not be loaded.";
+    1: t("Playback was aborted."),
+    2: t("A network error interrupted playback."),
+    3: t("The audio file could not be decoded."),
+    4: t("This audio format or source is not supported.")
+  }[error.code] || t("The audio source could not be loaded.");
   return error.message ? `${reason} ${error.message}` : reason;
 }

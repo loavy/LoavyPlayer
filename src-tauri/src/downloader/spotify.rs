@@ -2,7 +2,10 @@ use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -14,9 +17,11 @@ use tokio::{
 };
 
 use super::{
-    atomic_replace, download_verified_asset, file_sha256, hide_console_window, read_bounded,
-    strip_ansi, terminate_child, useful_error, DownloadOptions, DownloadProgress, DownloadResult,
-    DownloadSource, PinnedAsset, ProcessFailure, ToolHealth,
+    atomic_replace, download_verified_asset, file_sha256, hide_console_window,
+    matcher::WantedTrack, read_bounded, spotify_meta::SpotifyTrack, strip_ansi, tagging::TrackTags,
+    terminate_child, useful_error, DownloadFormat, DownloadMode, DownloadNaming, DownloadOptions,
+    DownloadProgress, DownloadResult, DownloadSource, NamingValues, PinnedAsset, ProcessFailure,
+    ToolHealth,
 };
 
 const SPOTDL_VERSION: &str = "4.5.0";
@@ -52,7 +57,560 @@ pub(super) async fn status(app_data_dir: &Path) -> SpotifyToolStatus {
     SpotifyToolStatus { spotdl, ffmpeg }
 }
 
+/// How many Spotify songs are searched and downloaded at the same time.
+const PARALLEL_TRACKS: usize = 3;
+/// How many YouTube candidates are tried before a song is reported as missing.
+const CANDIDATES_PER_TRACK: usize = 3;
+
+struct NativeJob {
+    tools: super::direct::YtDlpTools,
+    destination: PathBuf,
+    format: DownloadFormat,
+    mode: DownloadMode,
+    naming: DownloadNaming,
+    collection_name: String,
+    collection_cover: Option<String>,
+    collection_is_album: bool,
+    image_client: Option<reqwest::Client>,
+    total: u32,
+}
+
+enum TrackOutcome {
+    Saved(u32, PathBuf),
+    Existing(u32, PathBuf),
+    Failed(u32, String),
+}
+
+struct TrackEvent {
+    position: u32,
+    progress: DownloadProgress,
+}
+
+fn track_label(track: &SpotifyTrack) -> String {
+    match track.artists.first() {
+        Some(artist) => format!("{artist} – {}", track.title),
+        None => track.title.clone(),
+    }
+}
+
+fn naming_values(job: &NativeJob, track: &SpotifyTrack) -> NamingValues {
+    NamingValues {
+        title: Some(track.title.clone()),
+        artist: track.artists.first().cloned(),
+        artists: (!track.artists.is_empty()).then(|| track.artists.join(", ")),
+        album: track.album.clone(),
+        album_artist: track.album_artist.clone(),
+        track: track.track_number,
+        total_tracks: track.total_tracks,
+        disc: track.disc_number,
+        total_discs: None,
+        year: track
+            .release_date
+            .as_deref()
+            .map(|date| date.chars().take(4).collect()),
+        date: track.release_date.clone(),
+        isrc: track.isrc.clone(),
+        playlist: Some(job.collection_name.clone()),
+        position: Some(track.position),
+    }
+}
+
+fn url_encode(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len() * 3);
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                encoded.push(byte as char)
+            }
+            b' ' => encoded.push('+'),
+            other => encoded.push_str(&format!("%{other:02X}")),
+        }
+    }
+    encoded
+}
+
+/// Searches YouTube Music (songs) and YouTube, then ranks the results.
+async fn find_candidates(
+    job: &NativeJob,
+    track: &SpotifyTrack,
+    cancel: &AtomicBool,
+) -> Result<Vec<super::matcher::Candidate>> {
+    let wanted = WantedTrack {
+        title: track.title.clone(),
+        artists: track.artists.clone(),
+        duration_ms: track.duration_ms,
+    };
+    let query = super::matcher::search_query(&wanted);
+    let music_url = format!(
+        "https://music.youtube.com/search?q={}#songs",
+        url_encode(&query)
+    );
+    let video_url = format!("ytsearch6:{query}");
+    let isrc_url = track
+        .isrc
+        .as_deref()
+        .filter(|isrc| isrc.len() == 12 && isrc.chars().all(|c| c.is_ascii_alphanumeric()))
+        .map(|isrc| format!("https://music.youtube.com/search?q={isrc}#songs"));
+
+    let (music, video, by_isrc) = tokio::join!(
+        super::direct::search(&job.tools, &music_url, 6, true, cancel),
+        super::direct::search(&job.tools, &video_url, 6, false, cancel),
+        async {
+            match &isrc_url {
+                Some(url) => Some(super::direct::search(&job.tools, url, 3, true, cancel).await),
+                None => None,
+            }
+        }
+    );
+    if cancel.load(Ordering::SeqCst) {
+        bail!("Download cancelled.");
+    }
+
+    let mut candidates = Vec::new();
+    let mut errors = Vec::new();
+    for result in [Some(music), Some(video), by_isrc].into_iter().flatten() {
+        match result {
+            Ok(found) => candidates.extend(found),
+            Err(error) => errors.push(format!("{error:#}")),
+        }
+    }
+    if candidates.is_empty() && !errors.is_empty() {
+        bail!("{}", errors.join(" "));
+    }
+    Ok(super::matcher::rank(&wanted, candidates)
+        .into_iter()
+        .map(|(_, candidate)| candidate)
+        .take(CANDIDATES_PER_TRACK)
+        .collect())
+}
+
+async fn cover_for(job: &NativeJob, track: &SpotifyTrack, video_id: &str) -> Option<Vec<u8>> {
+    let client = job.image_client.as_ref()?;
+    let mut urls = Vec::new();
+    if let Some(url) = &track.cover_url {
+        urls.push(url.clone());
+    }
+    if job.collection_is_album {
+        if let Some(url) = &job.collection_cover {
+            urls.push(url.clone());
+        }
+    }
+    urls.extend(super::tagging::youtube_thumbnail_urls(video_id));
+    super::tagging::fetch_first_image(client, &urls).await
+}
+
+async fn process_track(
+    job: Arc<NativeJob>,
+    track: SpotifyTrack,
+    cancel: Arc<AtomicBool>,
+    events: mpsc::Sender<TrackEvent>,
+) -> TrackOutcome {
+    let position = track.position;
+    let label = track_label(&track);
+    let send = |phase: &str, percent: Option<f64>, title: String| {
+        let _ = events.try_send(TrackEvent {
+            position,
+            progress: DownloadProgress {
+                phase: phase.to_string(),
+                percent,
+                bytes_written: 0,
+                total_bytes: None,
+                title,
+                item_index: Some(u64::from(position)),
+                item_count: Some(u64::from(job.total)),
+                source: DownloadSource::Spotify,
+            },
+        });
+    };
+
+    // Skip songs that are already in the folder (re-running a playlist only
+    // downloads what's new).
+    let rendered = job.naming.render(job.mode, &naming_values(&job, &track));
+    if let Ok(relative) = super::direct::safe_relative_target(&rendered, job.format) {
+        let existing = job.destination.join(relative);
+        if existing.is_file() {
+            send("saving", Some(100.0), label.clone());
+            return TrackOutcome::Existing(position, existing);
+        }
+    }
+
+    send("matching", Some(0.0), label.clone());
+    let candidates = match find_candidates(&job, &track, &cancel).await {
+        Ok(candidates) => candidates,
+        Err(error) => return TrackOutcome::Failed(position, format!("{label}: {error:#}")),
+    };
+    if candidates.is_empty() {
+        return TrackOutcome::Failed(position, format!("{label}: no match was found on YouTube."));
+    }
+
+    let mut last_error = String::from("no match was found on YouTube.");
+    for (candidate_index, candidate) in candidates.iter().enumerate() {
+        if cancel.load(Ordering::SeqCst) {
+            return TrackOutcome::Failed(position, "Download cancelled.".to_string());
+        }
+        let url = if candidate.from_music {
+            format!("https://music.youtube.com/watch?v={}", candidate.id)
+        } else {
+            format!("https://www.youtube.com/watch?v={}", candidate.id)
+        };
+        let mut strategy = super::direct::ClientStrategy::Default;
+        let mut use_cookies = job.tools.cookies_from_browser.is_some();
+        for attempt in 0..3 {
+            let mut staging = match super::direct::StagingDirectory::create(&job.destination).await
+            {
+                Ok(staging) => staging,
+                Err(error) => return TrackOutcome::Failed(position, format!("{label}: {error:#}")),
+            };
+            let mut forward = |mut progress: DownloadProgress| {
+                progress.source = DownloadSource::Spotify;
+                progress.item_index = Some(u64::from(position));
+                progress.item_count = Some(u64::from(job.total));
+                progress.title = label.clone();
+                let _ = events.try_send(TrackEvent { position, progress });
+            };
+            let outcome = super::direct::run_job(
+                &job.tools,
+                &staging,
+                super::direct::YtDlpJob {
+                    url: &url,
+                    mode: DownloadMode::Single,
+                    format: job.format,
+                    target_template: "NA",
+                    strategy,
+                    use_cookies,
+                    source: DownloadSource::Spotify,
+                },
+                &cancel,
+                &mut forward,
+            )
+            .await;
+            let outcome = match outcome {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    let _ = staging.cleanup().await;
+                    if cancel.load(Ordering::SeqCst) {
+                        return TrackOutcome::Failed(position, "Download cancelled.".to_string());
+                    }
+                    last_error = format!("{error:#}");
+                    break;
+                }
+            };
+            let Some(record) = outcome.records.first().cloned() else {
+                let _ = staging.cleanup().await;
+                last_error = useful_error(&outcome.stderr, "YouTube didn't return audio.");
+                match super::direct::retry_reason(&outcome.stderr) {
+                    Some(super::direct::RetryReason::Cookies) if use_cookies => {
+                        use_cookies = false;
+                        continue;
+                    }
+                    Some(super::direct::RetryReason::Network) if attempt < 2 => {
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                        continue;
+                    }
+                    Some(
+                        super::direct::RetryReason::Stale | super::direct::RetryReason::BotCheck,
+                    ) if strategy == super::direct::ClientStrategy::Default => {
+                        strategy = super::direct::ClientStrategy::Alternate;
+                        continue;
+                    }
+                    _ => break,
+                }
+            };
+
+            // A very different length means a different recording (an intro,
+            // a live cut, a music video with a skit). Try the next match.
+            if let (Some(expected), Some(actual)) = (track.duration_ms, record.duration) {
+                let expected = expected as f64 / 1000.0;
+                let tolerance = (expected * 0.12).max(25.0);
+                if (expected - actual).abs() > tolerance && candidate_index + 1 < candidates.len() {
+                    let _ = staging.cleanup().await;
+                    last_error = "the YouTube match had a different length.".to_string();
+                    break;
+                }
+            }
+
+            send("embedding", None, label.clone());
+            let tags = TrackTags {
+                title: Some(track.title.clone()),
+                artists: track.artists.clone(),
+                album: track.album.clone(),
+                album_artist: track.album_artist.clone(),
+                track_number: track.track_number,
+                total_tracks: track.total_tracks,
+                disc_number: track.disc_number,
+                release_date: track.release_date.clone(),
+                isrc: track.isrc.clone(),
+                cover: cover_for(&job, &track, &record.id).await,
+            };
+            // Tags are best effort: keep the song even if they can't be written.
+            let _ = super::tagging::write_tags_async(record.path.clone(), tags, true).await;
+
+            send("saving", None, label.clone());
+            let staged = super::direct::StagedFile {
+                source: record.path.clone(),
+                rendered_target: rendered.clone(),
+            };
+            let result = super::direct::finalize_staged_file(&staging, staged, job.format).await;
+            let _ = staging.cleanup().await;
+            return match result {
+                Ok(super::direct::FinalizedFile::Moved(path)) => {
+                    TrackOutcome::Saved(position, path)
+                }
+                Ok(super::direct::FinalizedFile::AlreadyExists(path)) => {
+                    TrackOutcome::Existing(position, path)
+                }
+                Err(error) => TrackOutcome::Failed(position, format!("{label}: {error:#}")),
+            };
+        }
+    }
+    TrackOutcome::Failed(position, format!("{label}: {last_error}"))
+}
+
+/// Writes an .m3u8 next to a downloaded Spotify playlist, in Spotify's order.
+async fn write_playlist_file(
+    destination: &Path,
+    name: &str,
+    entries: &[(u32, PathBuf)],
+) -> Option<PathBuf> {
+    if entries.is_empty() {
+        return None;
+    }
+    let mut ordered = entries.to_vec();
+    ordered.sort_by_key(|(position, _)| *position);
+    let mut content = String::from("#EXTM3U\n");
+    for (_, path) in &ordered {
+        let relative = path.strip_prefix(destination).unwrap_or(path);
+        content.push_str(&relative.to_string_lossy());
+        content.push('\n');
+    }
+    let file_name = format!(
+        "{}.m3u8",
+        super::direct::sanitize_target_component(name, 100)
+    );
+    let path = destination.join(file_name);
+    tokio::fs::write(&path, content).await.ok()?;
+    Some(path)
+}
+
 pub(super) async fn download<F>(
+    url: reqwest::Url,
+    destination: &Path,
+    app_data_dir: &Path,
+    options: DownloadOptions<'_>,
+    cancel: Arc<AtomicBool>,
+    access_token: Option<String>,
+    report_progress: &mut F,
+) -> Result<DownloadResult>
+where
+    F: FnMut(DownloadProgress),
+{
+    let DownloadOptions {
+        mode,
+        format,
+        naming,
+        cookies_from_browser,
+    } = options;
+    let entity = super::spotify_meta::parse_entity(&url)?;
+    report_progress(progress_event(
+        "reading",
+        None,
+        if access_token.is_some() {
+            "Reading the song list from your Spotify account".to_string()
+        } else {
+            "Reading the song list from Spotify".to_string()
+        },
+        None,
+        None,
+    ));
+
+    let collection = match super::spotify_meta::resolve(&entity, access_token.as_deref()).await {
+        Ok(collection) => collection,
+        Err(reader_error) => {
+            if cancel.load(Ordering::SeqCst) {
+                bail!("Download cancelled.");
+            }
+            // Last resort: spotDL reads Spotify in its own way.
+            report_progress(progress_event(
+                "preparing",
+                None,
+                "Trying spotDL as a fallback".to_string(),
+                None,
+                None,
+            ));
+            return match download_with_spotdl(
+                url,
+                destination,
+                app_data_dir,
+                options,
+                &cancel,
+                report_progress,
+            )
+            .await
+            {
+                Ok(mut result) => {
+                    result.warnings.insert(
+                        0,
+                        format!("Loavy couldn't read this link itself ({reader_error:#}), so spotDL was used."),
+                    );
+                    Ok(result)
+                }
+                Err(spotdl_error) => Err(reader_error.context(format!(
+                    "spotDL could not download it either: {spotdl_error:#}"
+                ))),
+            };
+        }
+    };
+
+    let tools = super::direct::prepare_tools(
+        app_data_dir,
+        &cancel,
+        report_progress,
+        DownloadSource::Spotify,
+        true,
+        cookies_from_browser,
+    )
+    .await?;
+
+    let total = collection.tracks.len() as u32;
+    let mut notes = Vec::new();
+    if collection.source_label == "Spotify's public page"
+        && entity.kind == super::spotify_meta::EntityKind::Playlist
+        && total >= 100
+    {
+        notes.push("Spotify's public page may list only the first 100 songs of a playlist. Connect your Spotify account on the Spotify page to download all of them.".to_string());
+    }
+    let job = Arc::new(NativeJob {
+        tools,
+        destination: destination.to_path_buf(),
+        format,
+        mode,
+        naming: naming.clone(),
+        collection_name: collection.name.clone(),
+        collection_cover: collection.cover_url.clone(),
+        collection_is_album: entity.kind == super::spotify_meta::EntityKind::Album,
+        image_client: super::tagging::http_client(),
+        total,
+    });
+
+    let (events_tx, mut events_rx) = mpsc::channel::<TrackEvent>(256);
+    let mut queue = collection.tracks.into_iter().collect::<VecDeque<_>>();
+    let mut tasks = tokio::task::JoinSet::new();
+    let parallel = if total > 1 { PARALLEL_TRACKS } else { 1 };
+    let mut active: std::collections::HashMap<u32, f64> = std::collections::HashMap::new();
+    let mut finished = 0_u32;
+    let mut saved = Vec::new();
+    let mut existing = Vec::new();
+    let mut failures = Vec::new();
+
+    loop {
+        while tasks.len() < parallel {
+            let Some(track) = queue.pop_front() else {
+                break;
+            };
+            active.insert(track.position, 0.0);
+            tasks.spawn(process_track(
+                job.clone(),
+                track,
+                cancel.clone(),
+                events_tx.clone(),
+            ));
+        }
+        if tasks.is_empty() {
+            break;
+        }
+        if cancel.load(Ordering::SeqCst) {
+            tasks.abort_all();
+            while tasks.join_next().await.is_some() {}
+            bail!("Download cancelled.");
+        }
+        tokio::select! {
+            Some(event) = events_rx.recv() => {
+                let fraction = event.progress.percent.map(|percent| (percent / 100.0).clamp(0.0, 1.0));
+                if let Some(fraction) = fraction {
+                    active.insert(event.position, fraction);
+                }
+                let progress_sum: f64 = active.values().sum();
+                let mut progress = event.progress;
+                progress.percent = (total > 0).then(|| {
+                    ((f64::from(finished) + progress_sum) / f64::from(total) * 100.0).min(100.0)
+                });
+                if total > 1 {
+                    progress.bytes_written = 0;
+                    progress.total_bytes = None;
+                }
+                report_progress(progress);
+            }
+            joined = tasks.join_next() => {
+                let Some(joined) = joined else { continue };
+                finished += 1;
+                match joined {
+                    Ok(TrackOutcome::Saved(position, path)) => { active.remove(&position); saved.push((position, path)); }
+                    Ok(TrackOutcome::Existing(position, path)) => { active.remove(&position); existing.push((position, path)); }
+                    Ok(TrackOutcome::Failed(position, message)) => { active.remove(&position); failures.push(message); }
+                    Err(error) if error.is_cancelled() => {}
+                    Err(_) => failures.push("A song stopped unexpectedly while downloading.".to_string()),
+                }
+                // A task that panicked can't say which song it was; keep the
+                // overall percentage honest by dropping the oldest leftovers.
+                if active.len() > tasks.len() {
+                    let mut stale = active.keys().copied().collect::<Vec<_>>();
+                    stale.sort_unstable();
+                    let keep = tasks.len();
+                    for position in stale.into_iter().skip(keep) {
+                        active.remove(&position);
+                    }
+                }
+            }
+        }
+    }
+    drop(events_tx);
+
+    if cancel.load(Ordering::SeqCst) {
+        bail!("Download cancelled.");
+    }
+    if saved.is_empty() && existing.is_empty() {
+        let detail = failures
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "No matching audio was found for this Spotify link.".to_string());
+        bail!("{detail}");
+    }
+
+    if mode == DownloadMode::Playlist {
+        let mut all = saved.clone();
+        all.extend(existing.iter().cloned());
+        write_playlist_file(destination, &job.collection_name, &all).await;
+    }
+
+    let mut ordered = saved
+        .iter()
+        .chain(existing.iter())
+        .cloned()
+        .collect::<Vec<_>>();
+    ordered.sort_by_key(|(position, _)| *position);
+    let files = ordered
+        .into_iter()
+        .map(|(_, path)| path.to_string_lossy().to_string())
+        .collect::<Vec<_>>();
+    let failed_count = failures.len();
+    let mut warnings = failures;
+    warnings.extend(notes);
+    Ok(DownloadResult {
+        url: url.to_string(),
+        destination: destination.to_string_lossy().to_string(),
+        downloaded_count: saved.len(),
+        skipped_count: existing.len(),
+        failed_count,
+        warnings,
+        files,
+        mode,
+        source: DownloadSource::Spotify,
+        format,
+    })
+}
+
+/// The previous engine, kept as a fallback for links Loavy can't read itself.
+async fn download_with_spotdl<F>(
     url: reqwest::Url,
     destination: &Path,
     app_data_dir: &Path,
@@ -67,6 +625,7 @@ where
         mode,
         format,
         naming,
+        ..
     } = options;
     let (spotdl, ffmpeg) = ensure_tools(app_data_dir, cancel, report_progress).await?;
     let js_runtime =
@@ -259,6 +818,7 @@ where
         url: url.to_string(),
         destination: destination.to_string_lossy().to_string(),
         downloaded_count: files.len(),
+        skipped_count: 0,
         failed_count: warnings.len(),
         warnings,
         files,
@@ -446,7 +1006,10 @@ async fn spotdl_health(app_data_dir: &Path) -> ToolHealth {
     }
     let executable = spotdl_path(app_data_dir);
     if !executable.is_file() {
-        return ToolHealth::missing(Some(SPOTDL_VERSION));
+        let mut health = ToolHealth::missing(Some(SPOTDL_VERSION));
+        health.detail =
+            Some("Optional fallback. Loavy downloads it only if it's ever needed.".to_string());
+        return health;
     }
     if !file_sha256(&executable)
         .await
@@ -535,7 +1098,14 @@ pub(super) async fn repair_tools<F>(
 where
     F: FnMut(DownloadProgress),
 {
-    ensure_tools(app_data_dir, cancel, report_progress).await?;
+    // spotDL is only a fallback now; it's downloaded the first time it's needed.
+    ensure_audio_processor(
+        app_data_dir,
+        cancel,
+        DownloadSource::Spotify,
+        report_progress,
+    )
+    .await?;
     Ok(())
 }
 

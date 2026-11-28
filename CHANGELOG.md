@@ -1,5 +1,43 @@
 # Changelog
 
+## 13.2.0
+
+- **Português (Brasil).** The whole interface is now available in Brazilian Portuguese as well as English (US): menus, buttons, messages, the downloader, Jams, lyrics and the mini player. Settings → Appearance → Language chooses Automatic (follows Windows), English or Português; the app reloads in the new language.
+- **Lyrics wave fixed** when Windows animation effects are off or "Reduce motion" is on: the words still fill in time with the singer, just without the bounce.
+- Common download errors are translated; dates like "2 h ago" and song counts follow the chosen language.
+
+## 13.1.0
+
+- **Scrollbars fixed.** The white Windows scrollbar with arrow buttons (most visible in the sidebar) is gone: every scrollbar is now the same thin, theme-coloured bar, and native controls follow dark or light mode.
+- **Works at every window size**, from the 640 × 520 minimum to 4K:
+  - Below 700 px wide the player becomes one slim row (cover, previous/play/next, queue) with the progress as a line along its top edge, so lists get the height.
+  - Below 900 px the sidebar is a clean icon rail: album shortcuts are hidden and the rows tighten on short windows.
+  - Page titles shrink on small or short windows; long folder paths stay on one line; nothing scrolls sideways.
+  - On very wide screens album grids use the extra room.
+- Tabs (Artwork / Lyrics, Queue / Lyrics, Downloader) use one sliding pill without an outline.
+- Switches are monochrome like the buttons: white when on.
+
+## 13.0.0 "Quiet"
+
+- **New look.** One calm graphite surface instead of floating glass panels: no glows, gradients or frosted cards. The interface is monochrome (white buttons, neutral selection), and the colour comes from your music: the playing album softly tints the top of the window, and the artwork carries everything else.
+- New default accent, Iris (a soft periwinkle). Honey is still available in Settings → Appearance; custom colours are kept.
+- Bigger, tighter page titles; labels above titles and repeated search in the sidebar are gone; plainer page names (Settings, Listening).
+- The side panel starts closed (the queue is one click away in the player bar), and the file format under each song is now off by default (Settings → Appearance turns it back on).
+- Thinner progress and volume lines that grow and show their handle on hover; a smaller, quieter play button; no pulsing.
+- With "Glass & blur" on, Windows acrylic now shows through the whole window evenly.
+- The mini player matches the new look.
+
+## 12.7.0
+
+- **Spotify downloads work again.** Loavy no longer depends on spotDL's bundled (and outdated) copy of yt-dlp. It reads the song list itself, from your connected Spotify account (full albums and private playlists) or from Spotify's public page, then finds each song on YouTube Music by title, artist and length, and writes Spotify's title, artists, album, track number, date and cover into the file. Three songs download at a time, songs already in the folder are skipped, and playlists get an `.m3u8` file. spotDL is kept only as a fallback. `spotify.link` share links, `spotify:` URIs and links without `https://` are accepted.
+- **More reliable YouTube downloads.** yt-dlp now updates itself to the newest stable release (checked every few hours, verified with the release's own SHA-256 checksums). Failed downloads retry automatically after network errors, after updating yt-dlp, and with other YouTube player clients. Titles with accents no longer break the progress reader on Windows. New **YouTube sign-in** option for "confirm you're not a bot" checks. YouTube downloads now get the video thumbnail as cover art.
+- **Download queue**: paste several links at once, or add more while a download runs.
+- Clearer errors for bot checks, HTTP 403 and songs with no match, with the right action button.
+- The sidebar shows download progress from every page, and a notification appears when a download finishes elsewhere.
+- Play in the player bar starts your whole library when nothing is loaded.
+- Settings shows when folders were last scanned in plain words ("2 h ago").
+- Keyboard focus rings everywhere, and the sidebar scrolls with a soft fade in short windows.
+
 ## 12.6.0
 
 - **Room (Jam)**: the page scrolls again with the mouse wheel and scrollbar.

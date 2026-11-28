@@ -120,6 +120,23 @@ try {
   await evaluate("downloaderTest.finishRepair()");
   await until("!document.querySelector('.dangerAction')");
   await click(".downloaderTools summary");
+  // Links pasted while a download runs wait in the queue and start in order.
+  await input(".downloadUrlField input", "https://www.youtube.com/watch?v=aaaaaaaaaaa");
+  await click("button[type='submit']");
+  await until("downloaderTest.calls.length === 2");
+  assert.equal(await evaluate("downloaderTest.calls[1].mode"), "single");
+  await input(".downloadUrlField input", "https://youtu.be/bbbbbbbbbbb https://open.spotify.com/track/ccc");
+  await until("/Add to queue/.test(document.querySelector('button[type=submit]').textContent)");
+  await click("button[type='submit']");
+  await until("document.querySelectorAll('.dlQueue li').length === 2");
+  await evaluate("downloaderTest.finish(downloaderTest.result())");
+  await until("downloaderTest.calls.length === 3");
+  assert.equal(await evaluate("downloaderTest.calls[2].url"), "https://youtu.be/bbbbbbbbbbb");
+  await evaluate("downloaderTest.finish(downloaderTest.result())");
+  await until("downloaderTest.calls.length === 4");
+  assert.equal(await evaluate("downloaderTest.calls[3].source"), "spotify");
+  await evaluate("downloaderTest.finish(downloaderTest.result())");
+  await until("!document.querySelector('.dlQueue')");
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await screenshot("downloader-mobile.png");
   assert.equal(await evaluate("document.querySelector('.downloaderView').scrollWidth <= document.querySelector('.downloaderView').clientWidth"), true);
@@ -132,7 +149,7 @@ try {
   await click(".pathPicker button");
   await until("document.querySelector('[role=alert]')?.textContent.includes('Picker unavailable')");
   assert.deepEqual(errors, [], "No unhandled browser errors");
-  console.log("Downloader browser checks passed: request settings, auto-detection, event/promise ordering, status failure, file actions, repair cancellation, persistence, and responsive layout.");
+  console.log("Downloader browser checks passed: request settings, auto-detection, event/promise ordering, status failure, file actions, repair cancellation, download queue, persistence, and responsive layout.");
   console.log(`Screenshots: ${artifacts}`);
   await send("Browser.close");
 } finally {

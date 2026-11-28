@@ -18,6 +18,7 @@ import { errorMessage, useLibraryActions } from "../lib/LibraryContext";
 import { ConfirmDialog, validateWindowsFolderName } from "./OverlayDialogs";
 import { defaultAppearance, playlistKey, usePlaylistAppearances } from "../lib/playlistAppearance";
 import { PlaylistArtwork } from "./PlaylistArtwork";
+import { t } from "../lib/i18n";
 
 export type PlaylistPickerProps = {
   track: Track;
@@ -73,7 +74,7 @@ export function PlaylistPicker({ track, onClose }: PlaylistPickerProps) {
       if (loadRequestRef.current !== requestId) return;
       const message = errorMessage(error);
       setLoadError(message);
-      notify(`Could not load music folders: ${message}`, "error");
+      notify(t("Could not load music folders: {0}", message), "error");
     } finally {
       if (loadRequestRef.current === requestId) setLoading(false);
     }
@@ -145,10 +146,10 @@ export function PlaylistPicker({ track, onClose }: PlaylistPickerProps) {
         notify(message, "info");
         return;
       }
-      notify(`Added “${trackTitle}” to “${folderLabel(result.folder)}”.`, "success");
+      notify(t("Added “{0}” to “{1}”.", trackTitle, folderLabel(result.folder)), "success");
       onClose();
     } catch (error) {
-      const message = `Could not copy “${trackTitle}” into “${folderLabel(folder)}”: ${errorMessage(error)}`;
+      const message = t("Could not copy “{0}” into “{1}”: {2}", trackTitle, folderLabel(folder), errorMessage(error));
       setFeedback({ tone: "error", message });
       notify(message, "error");
     } finally {
@@ -175,12 +176,12 @@ export function PlaylistPicker({ track, onClose }: PlaylistPickerProps) {
       }
       const copy = result.copy;
       if (!copy || copy.status !== "copied") {
-        throw new Error("The folder was created, but the copied track was not confirmed.");
+        throw new Error(t("The folder was created, but the copied track was not confirmed."));
       }
-      notify(`Created “${result.folder.name}” and added “${trackTitle}”.`, "success");
+      notify(t("Created “{0}” and added “{1}”.", result.folder.name, trackTitle), "success");
       onClose();
     } catch (error) {
-      const message = `Could not create the playlist folder: ${errorMessage(error)}`;
+      const message = t("Could not create the playlist folder: {0}", errorMessage(error));
       setFeedback({ tone: "error", message });
       notify(message, "error");
     } finally {
@@ -204,45 +205,45 @@ export function PlaylistPicker({ track, onClose }: PlaylistPickerProps) {
       >
         <header className="dialogHeader playlistPickerHeader">
           <div>
-            <h2 id={titleId}>Add to playlist</h2>
+            <h2 id={titleId}>{t("Add to playlist")}</h2>
             <p className="playlistPickerTrack" title={trackTitle}>{trackTitle}</p>
             <p className="playlistPickerArtist" title={trackArtist}>{trackArtist}</p>
           </div>
-          <button type="button" className="iconButton" onClick={onClose} disabled={busy} aria-label="Close playlist picker"><X size={18} /></button>
+          <button type="button" className="iconButton" onClick={onClose} disabled={busy} aria-label={t("Close playlist picker")}><X size={18} /></button>
         </header>
 
         <div className="playlistPickerBody">
           {!loading && !loadError && (
             <label className="playlistPickerSearch">
               <Search size={16} aria-hidden="true" />
-              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search playlists..." aria-label="Search playlist folders" disabled={busy} />
+              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search playlists...")} aria-label={t("Search playlist folders")} disabled={busy} />
             </label>
           )}
 
-          {loading && <p className="playlistPickerStatus" role="status"><LoaderCircle className="spin" size={17} /> Loading music folders…</p>}
+          {loading && <p className="playlistPickerStatus" role="status"><LoaderCircle className="spin" size={17} /> {t("Loading music folders…")}</p>}
           {!loading && loadError && (
             <div className="playlistPickerError" role="alert">
-              <p>Could not load music folders: {loadError}</p>
-              <button type="button" className="secondaryAction" onClick={() => void loadFolders()}><RotateCw size={16} /> Try again</button>
+              <p>{t("Could not load music folders: {0}", loadError)}</p>
+              <button type="button" className="secondaryAction" onClick={() => void loadFolders()}><RotateCw size={16} /> {t("Try again")}</button>
             </div>
           )}
 
           {!loading && !loadError && (
-            <ul className="playlistPickerList" aria-label="Music folders">
+            <ul className="playlistPickerList" aria-label={t("Music folders")}>
               {visibleFolders.map((folder) => {
                 const key = folderKey(folder);
                 return (
                   <li key={key}>
                     <button type="button" className="playlistPickerOption" disabled={busy} onClick={() => void copyToFolder(folder)} title={folder.path}>
                       <PlaylistArtwork appearance={appearances.items[playlistKey(folder)] || defaultAppearance(folder)} />
-                      <span><strong>{folderLabel(folder)}</strong><small className="playlistPickerPath">{appearances.items[playlistKey(folder)]?.description || "Your collection"}</small></span>
+                      <span><strong>{folderLabel(folder)}</strong><small className="playlistPickerPath">{appearances.items[playlistKey(folder)]?.description || t("Your collection")}</small></span>
                       <small>{songCount(folder.indexedTrackCount)}</small>
-                      {busyKey === key && <LoaderCircle className="spin" size={16} aria-label="Copying song" />}
+                      {busyKey === key && <LoaderCircle className="spin" size={16} aria-label={t("Copying song")} />}
                     </button>
                   </li>
                 );
               })}
-              {!visibleFolders.length && <li className="playlistPickerEmpty">{search ? "No folders match that search." : "No eligible music folders were found."}</li>}
+              {!visibleFolders.length && <li className="playlistPickerEmpty">{search ? t("No folders match that search.") : t("No eligible music folders were found.")}</li>}
             </ul>
           )}
 
@@ -250,16 +251,16 @@ export function PlaylistPicker({ track, onClose }: PlaylistPickerProps) {
             <div className="playlistPickerFooter">
               {creating ? (
                 <form className="playlistPickerCreateForm" onSubmit={(event) => void createAndAdd(event)}>
-                  <label htmlFor={`${titleId}-name`}>Playlist folder name</label>
+                  <label htmlFor={`${titleId}-name`}>{t("Playlist folder name")}</label>
                   <input id={`${titleId}-name`} autoFocus maxLength={120} value={newName} disabled={busy} aria-invalid={Boolean(nameTouched && nameValidation)} aria-describedby={nameTouched && nameValidation ? `${titleId}-name-error` : undefined} onChange={(event) => setNewName(event.target.value)} onBlur={() => setNameTouched(true)} />
                   {nameTouched && nameValidation && <p className="fieldError" id={`${titleId}-name-error`}>{nameValidation}</p>}
                   <div className="playlistPickerCreateActions">
-                    <button type="button" className="secondaryAction" disabled={busy} onClick={() => { setCreating(false); setNewName(""); setNameTouched(false); }}>Cancel</button>
-                    <button type="submit" className="primaryAction" disabled={busy || Boolean(nameValidation)}>{busyKey === "create" && <LoaderCircle className="spin" size={16} />} Create and add</button>
+                    <button type="button" className="secondaryAction" disabled={busy} onClick={() => { setCreating(false); setNewName(""); setNameTouched(false); }}>{t("Cancel")}</button>
+                    <button type="submit" className="primaryAction" disabled={busy || Boolean(nameValidation)}>{busyKey === "create" && <LoaderCircle className="spin" size={16} />} {t("Create and add")}</button>
                   </div>
                 </form>
               ) : (
-                <button type="button" className="playlistPickerCreate" disabled={busy} onClick={() => { setCreating(true); setFeedback(null); }}><Plus size={17} /> Create new playlist</button>
+                <button type="button" className="playlistPickerCreate" disabled={busy} onClick={() => { setCreating(true); setFeedback(null); }}><Plus size={17} /> {t("Create new playlist")}</button>
               )}
             </div>
           )}
@@ -275,9 +276,9 @@ export function PlaylistPicker({ track, onClose }: PlaylistPickerProps) {
       {createPortal(picker, document.body)}
       {conflict && (
         <ConfirmDialog
-          title={`Keep both files in “${folderLabel(conflict.folder)}”?`}
-          description={`A different file with the same name already exists. Loavy will save this copy as “${conflict.suggestedFileName}” and will never overwrite the existing song.`}
-          confirmLabel="Keep both"
+          title={t("Keep both files in “{0}”?", folderLabel(conflict.folder))}
+          description={t("A different file with the same name already exists. Loavy will save this copy as “{0}” and will never overwrite the existing song.", conflict.suggestedFileName)}
+          confirmLabel={t("Keep both")}
           busy={busy}
           onConfirm={() => { const next = conflict; setConflict(null); void copyToFolder(next.folder, true); }}
           onClose={() => setConflict(null)}
@@ -297,7 +298,7 @@ function isPlaylistFolder(folder: LibraryFolderEntry) {
 }
 
 function songCount(count: number) {
-  return count === 1 ? "1 song" : `${count} songs`;
+  return count === 1 ? t("1 song") : t("{0} songs", count);
 }
 
 function includeFolder(folders: LibraryFolderEntry[], folder: LibraryFolderEntry) {

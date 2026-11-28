@@ -576,11 +576,18 @@ pub async fn list_fetchers() -> CommandResult<Vec<FetcherDescriptor>> {
 pub async fn download_media(
     app: AppHandle,
     state: State<'_, AppState>,
-    request: MediaDownloadRequest,
+    spotify: State<'_, std::sync::Arc<crate::spotify::SpotifyState>>,
+    mut request: MediaDownloadRequest,
 ) -> CommandResult<DownloadResult> {
     if !state.try_start_download() {
         return Err("A download is already running.".to_string());
     }
+    // Read complete albums and private playlists with the connected account.
+    request.spotify_access_token = if request.source == downloader::DownloadSource::Spotify {
+        spotify.optional_access_token().await
+    } else {
+        None
+    };
 
     state.download_cancel.store(false, Ordering::SeqCst);
     let default_destination = app

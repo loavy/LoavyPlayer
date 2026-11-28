@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 export function formatDuration(ms?: number | null): string {
   if (!ms || ms < 0) return "--:--";
   const totalSeconds = Math.floor(ms / 1000);
@@ -11,10 +12,10 @@ export function displayTrackTitle(track: { title?: string | null; fileName: stri
 }
 
 export function displayArtist(artist?: string | null) {
-  return artist?.trim() || "Unknown Artist";
+  return artist?.trim() || t("Unknown Artist");
 }
 
 export function displayAlbum(album?: string | null) {
-  return album?.trim() || "Unknown Album";
+  return album?.trim() || t("Unknown Album");
 }
 

@@ -1,5 +1,8 @@
 mod direct;
+mod matcher;
 mod spotify;
+mod spotify_meta;
+mod tagging;
 
 use std::{
     fmt,
@@ -72,6 +75,33 @@ pub struct MediaDownloadRequest {
     pub folder_template: String,
     #[serde(default)]
     pub apply_folder_to_single: bool,
+    /// Optional browser whose YouTube sign-in cookies yt-dlp may read. This
+    /// helps when YouTube asks to "confirm you're not a bot".
+    #[serde(default)]
+    pub cookies_from_browser: Option<String>,
+    /// Filled in natively from the connected Spotify account. Never accepted
+    /// from the web view and never serialized back to it.
+    #[serde(skip)]
+    pub spotify_access_token: Option<String>,
+}
+
+/// Browsers yt-dlp can read cookies from.
+const COOKIE_BROWSERS: &[&str] = &[
+    "firefox", "chrome", "edge", "brave", "opera", "vivaldi", "chromium", "safari",
+];
+
+pub(crate) fn validated_cookie_browser(value: Option<&str>) -> Result<Option<String>> {
+    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let lower = value.to_ascii_lowercase();
+    if lower == "none" || lower == "off" {
+        return Ok(None);
+    }
+    if !COOKIE_BROWSERS.contains(&lower.as_str()) {
+        bail!("Unsupported browser for YouTube cookies: {value}.");
+    }
+    Ok(Some(lower))
 }
 
 const DEFAULT_FILENAME_TEMPLATE: &str = "{artist} - {title}";
@@ -104,6 +134,8 @@ enum TemplateKind {
 /// caller from injecting native spotDL or yt-dlp template expressions.
 #[derive(Debug, Clone)]
 pub(crate) struct DownloadNaming {
+    filename: String,
+    folder: String,
     spotdl_filename: String,
     spotdl_folder: String,
     yt_dlp_filename: String,
@@ -116,6 +148,7 @@ pub(crate) struct DownloadOptions<'a> {
     mode: DownloadMode,
     format: DownloadFormat,
     naming: &'a DownloadNaming,
+    cookies_from_browser: Option<&'a str>,
 }
 
 impl DownloadNaming {
@@ -127,6 +160,8 @@ impl DownloadNaming {
         // make a backslash entered on Windows behave consistently.
         let folder = folder.replace('\\', "/");
         Ok(Self {
+            filename: filename.to_string(),
+            folder: folder.clone(),
             spotdl_filename: translate_template(filename, TemplateDialect::Spotdl)?,
             spotdl_folder: translate_template(&folder, TemplateDialect::Spotdl)?,
             yt_dlp_filename: translate_template(filename, TemplateDialect::YtDlp)?,
@@ -162,6 +197,26 @@ impl DownloadNaming {
         }
     }
 
+    /// Renders the friendly template with metadata Loavy already knows (used by
+    /// the native Spotify downloader). The result is extensionless and is
+    /// sanitized component by component before anything touches the disk.
+    pub(crate) fn render(&self, mode: DownloadMode, values: &NamingValues) -> String {
+        let filename = render_friendly_template(&self.filename, values);
+        // Spotify playlists stay together in the chosen folder.
+        let use_folder = !self.folder.is_empty()
+            && mode != DownloadMode::Playlist
+            && (mode != DownloadMode::Single || self.apply_folder_to_single);
+        if use_folder {
+            format!(
+                "{}/{}",
+                render_friendly_template(&self.folder, values),
+                filename
+            )
+        } else {
+            filename
+        }
+    }
+
     fn output(&self, mode: DownloadMode, folder: &str, filename: &str, extension: &str) -> String {
         let use_folder =
             !folder.is_empty() && (mode != DownloadMode::Single || self.apply_folder_to_single);
@@ -171,6 +226,81 @@ impl DownloadNaming {
             format!("{filename}.{extension}")
         }
     }
+}
+
+/// Metadata values for [`DownloadNaming::render`]. Missing values use the
+/// same fallbacks as the yt-dlp templates.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct NamingValues {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub artists: Option<String>,
+    pub album: Option<String>,
+    pub album_artist: Option<String>,
+    pub track: Option<u32>,
+    pub total_tracks: Option<u32>,
+    pub disc: Option<u32>,
+    pub total_discs: Option<u32>,
+    pub year: Option<String>,
+    pub date: Option<String>,
+    pub isrc: Option<String>,
+    pub playlist: Option<String>,
+    pub position: Option<u32>,
+}
+
+fn render_friendly_template(template: &str, values: &NamingValues) -> String {
+    fn text(value: &Option<String>, fallback: &str) -> String {
+        value
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(fallback)
+            .replace(['/', '\\'], "_")
+    }
+    fn number(value: Option<u32>) -> String {
+        value.unwrap_or(0).to_string()
+    }
+    let mut output = String::with_capacity(template.len() + 32);
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        output.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('}') else {
+            output.push_str(&rest[open..]);
+            return output;
+        };
+        let token = &after[..close];
+        let value = match token {
+            "title" => text(&values.title, "Unknown Title"),
+            "artist" => text(&values.artist, "Unknown Artist"),
+            "artists" => text(
+                &values.artists.clone().or_else(|| values.artist.clone()),
+                "Unknown Artist",
+            ),
+            "album" => text(&values.album, "Unknown Album"),
+            "album_artist" => text(
+                &values
+                    .album_artist
+                    .clone()
+                    .or_else(|| values.artist.clone()),
+                "Unknown Album Artist",
+            ),
+            "track" => number(values.track),
+            "total_tracks" => number(values.total_tracks),
+            "disc" => number(values.disc),
+            "total_discs" => number(values.total_discs),
+            "year" => text(&values.year, "Unknown Year"),
+            "date" => text(&values.date, "Unknown Date"),
+            "isrc" => text(&values.isrc, "Unknown ISRC"),
+            "playlist" => text(&values.playlist, "Downloads"),
+            "position" => number(values.position.or(values.track)),
+            other => format!("{{{other}}}"),
+        };
+        output.push_str(&value);
+        rest = &after[close + 1..];
+    }
+    output.push_str(rest);
+    output
 }
 
 fn validate_template_shape(template: &str, kind: TemplateKind) -> Result<()> {
@@ -331,6 +461,9 @@ pub struct DownloadResult {
     pub destination: String,
     pub files: Vec<String>,
     pub downloaded_count: usize,
+    /// Songs that were already in the destination and were left untouched.
+    #[serde(default)]
+    pub skipped_count: usize,
     pub failed_count: usize,
     pub warnings: Vec<String>,
     pub mode: DownloadMode,
@@ -563,9 +696,23 @@ where
         &request.folder_template,
         request.apply_folder_to_single,
     )?;
-    let mut parsed = reqwest::Url::parse(request.url.trim()).context("Invalid media URL.")?;
+    let cookies_from_browser = validated_cookie_browser(request.cookies_from_browser.as_deref())?;
+    let mut parsed = parse_media_url(request.url.trim())?;
     if parsed.scheme() != "http" && parsed.scheme() != "https" {
         bail!("Only HTTP and HTTPS media URLs are supported.");
+    }
+    if is_spotify_short_link(&parsed) {
+        report_progress(DownloadProgress {
+            phase: "reading".to_string(),
+            percent: None,
+            bytes_written: 0,
+            total_bytes: None,
+            title: "Opening the Spotify link".to_string(),
+            item_index: None,
+            item_count: None,
+            source: DownloadSource::Spotify,
+        });
+        parsed = spotify_meta::resolve_short_link(&parsed).await?;
     }
 
     let spotify_url = is_spotify_url(&parsed);
@@ -590,6 +737,8 @@ where
         // public entity URL, so keep that data out of subprocess logs and caches.
         parsed.set_query(None);
         parsed.set_fragment(None);
+        let _ = parsed.set_scheme("https");
+        let _ = parsed.set_host(Some("open.spotify.com"));
     }
 
     let destination = request
@@ -615,29 +764,33 @@ where
         mode,
         format: request.format,
         naming: &naming,
+        cookies_from_browser: cookies_from_browser.as_deref(),
     };
 
+    // Box the engines: Tauri builds command futures on the small Windows UI
+    // thread stack, so the large download state machines live on the heap.
     match request.source {
         DownloadSource::Spotify => {
-            spotify::download(
+            Box::pin(spotify::download(
                 parsed,
                 &destination,
                 app_data_dir,
                 options,
-                &cancel,
+                cancel.clone(),
+                request.spotify_access_token.clone(),
                 report_progress,
-            )
+            ))
             .await
         }
         DownloadSource::Web => {
-            direct::download(
+            Box::pin(direct::download(
                 parsed,
                 &destination,
                 app_data_dir,
                 options,
                 &cancel,
                 report_progress,
-            )
+            ))
             .await
         }
     }
@@ -656,11 +809,42 @@ where
     Ok(downloader_status(app_data_dir).await)
 }
 
+/// Accepts links pasted without a scheme ("open.spotify.com/…", "youtu.be/…")
+/// and the `spotify:track:ID` URIs that the Spotify app copies.
+fn parse_media_url(raw: &str) -> Result<reqwest::Url> {
+    let raw = raw.trim().trim_matches(['<', '>', '"', '\'']);
+    if let Some(rest) = raw.strip_prefix("spotify:") {
+        let mut parts = rest.split(':');
+        if let (Some(kind), Some(id)) = (parts.next(), parts.next()) {
+            if matches!(kind, "track" | "album" | "playlist")
+                && !id.is_empty()
+                && id.chars().all(|c| c.is_ascii_alphanumeric())
+            {
+                return reqwest::Url::parse(&format!("https://open.spotify.com/{kind}/{id}"))
+                    .context("Invalid Spotify link.");
+            }
+        }
+        bail!("Use a Spotify track, album, or playlist link.");
+    }
+    if !raw.contains("://") && raw.contains('.') && !raw.contains(char::is_whitespace) {
+        return reqwest::Url::parse(&format!("https://{raw}")).context("Invalid media URL.");
+    }
+    reqwest::Url::parse(raw).context("Invalid media URL.")
+}
+
+fn is_spotify_short_link(url: &reqwest::Url) -> bool {
+    url.host_str().is_some_and(|host| {
+        let host = host.to_ascii_lowercase();
+        host == "spotify.link" || host == "spoti.fi" || host.ends_with(".spotify.link")
+    })
+}
+
 fn is_spotify_url(url: &reqwest::Url) -> bool {
-    url.scheme() == "https"
-        && url
-            .host_str()
-            .is_some_and(|host| host.eq_ignore_ascii_case("open.spotify.com"))
+    matches!(url.scheme(), "https" | "http")
+        && url.host_str().is_some_and(|host| {
+            host.eq_ignore_ascii_case("open.spotify.com")
+                || host.eq_ignore_ascii_case("play.spotify.com")
+        })
 }
 
 fn validate_spotify_entity(url: &reqwest::Url) -> Result<Option<DownloadMode>> {
@@ -1027,6 +1211,21 @@ fn classify_download_failure(combined: &str, reason: &str) -> (&'static str, Str
         );
     }
     if [
+        "not a bot",
+        "confirm you're not",
+        "confirm you’re not",
+        "confirm that you're not",
+    ]
+    .iter()
+    .any(|marker| combined.contains(marker))
+    {
+        return (
+            "botCheck",
+            "YouTube asked to confirm this isn't a bot. Wait a few minutes and try again, or let Loavy use your browser's YouTube sign-in (Downloader → File names → YouTube sign-in).".to_string(),
+            true,
+        );
+    }
+    if [
         "private video",
         "members-only",
         "login required",
@@ -1040,6 +1239,20 @@ fn classify_download_failure(combined: &str, reason: &str) -> (&'static str, Str
         return (
             "authentication",
             "This media is private, age-restricted, or requires authentication. Loavy only downloads public supported media.".to_string(),
+            false,
+        );
+    }
+    if combined.contains("http error 403") || combined.contains("403: forbidden") {
+        return (
+            "forbidden",
+            "YouTube refused the audio stream (HTTP 403). Loavy already retried with fresh settings; try again in a moment, or update the tools with Repair tools.".to_string(),
+            true,
+        );
+    }
+    if combined.contains("no match was found") || combined.contains("no matching audio") {
+        return (
+            "noMatch",
+            "No matching audio was found on YouTube for this song.".to_string(),
             false,
         );
     }
@@ -1355,6 +1568,8 @@ mod tests {
                 filename_template: "Native smoke test".into(),
                 folder_template: "Test Album".into(),
                 apply_folder_to_single: true,
+                cookies_from_browser: None,
+                spotify_access_token: None,
             };
             let result = super::download_media_inner(
                 request,
@@ -1608,6 +1823,62 @@ mod tests {
     }
 
     #[test]
+    fn renders_friendly_templates_from_known_metadata() {
+        let naming = DownloadNaming::new(
+            "{track} {artist} - {title}",
+            "{album_artist}/{album}",
+            false,
+        )
+        .unwrap();
+        let values = super::NamingValues {
+            title: Some("AC/DC Song".into()),
+            artist: Some("Artist".into()),
+            album: Some("Album".into()),
+            track: Some(3),
+            ..Default::default()
+        };
+        assert_eq!(
+            naming.render(DownloadMode::Album, &values),
+            "Artist/Album/3 Artist - AC_DC Song"
+        );
+        assert_eq!(
+            naming.render(DownloadMode::Playlist, &values),
+            "3 Artist - AC_DC Song"
+        );
+        assert_eq!(
+            naming.render(DownloadMode::Single, &values),
+            "3 Artist - AC_DC Song"
+        );
+    }
+
+    #[test]
+    fn accepts_links_without_a_scheme_and_spotify_uris() {
+        assert_eq!(
+            super::parse_media_url("open.spotify.com/track/abc")
+                .unwrap()
+                .as_str(),
+            "https://open.spotify.com/track/abc"
+        );
+        assert_eq!(
+            super::parse_media_url("spotify:album:4aawyAB9vmqN3uQ7FjRGTy")
+                .unwrap()
+                .as_str(),
+            "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy"
+        );
+        assert!(super::parse_media_url("spotify:artist:x").is_err());
+        assert_eq!(
+            super::validated_cookie_browser(Some("Firefox"))
+                .unwrap()
+                .as_deref(),
+            Some("firefox")
+        );
+        assert!(super::validated_cookie_browser(Some("netscape")).is_err());
+        assert!(super::validated_cookie_browser(Some("none"))
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
     fn removes_terminal_escape_sequences() {
         assert_eq!(strip_ansi("\u{1b}[32mDone\u{1b}[0m\r"), "Done");
     }
@@ -1660,6 +1931,11 @@ mod tests {
             classify_download_failure("sign in to confirm your age", "login required");
         assert_eq!(category, "authentication");
         assert!(!retryable);
+
+        let (category, _, retryable) =
+            classify_download_failure("sign in to confirm you're not a bot", "bot check");
+        assert_eq!(category, "botCheck");
+        assert!(retryable);
 
         let (category, _, retryable) =
             classify_download_failure("http error 503", "temporary service failure");

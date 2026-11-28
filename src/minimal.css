@@ -1,0 +1,860 @@
+/* ==========================================================================
+   Loavy 13 "Quiet" — loaded after every other stylesheet.
+
+   The chrome is graphite and monochrome; the only colour on screen comes from
+   the music (artwork, the playing song's wash) and one restrained accent.
+   One continuous surface: no islands, no glass, no glows, no gradients.
+   ========================================================================== */
+
+/* ---------- Tokens ---------- */
+:root,
+:root[data-theme="dark"] {
+  --bg: #121214;
+  --shell: #121214;
+  --panel: #18181b;
+  --panel-2: #1f1f23;
+  --panel-3: #2a2a2f;
+  --text: #ededef;
+  --muted: #9a9aa2;
+  --faint: #66666e;
+  --border: #ffffff0f;
+  --border-strong: #ffffff1c;
+  --shadow: #00000080;
+  --hover: #ffffff0a;
+  --press: #ffffff12;
+  --danger: #ff7a7a;
+  --warning: #f0c36b;
+  --accent-ink: color-mix(in srgb, var(--accent) 78%, white);
+  --accent-strong: color-mix(in srgb, var(--accent) 85%, white);
+  --on-accent: #0f0f12;
+  --dusk: var(--accent);
+  --afterglow: var(--accent);
+  --gutter: 0px;
+  --island-radius: 0px;
+  --surface-radius: 12px;
+  --control-radius: 8px;
+  --island-bg: transparent;
+  --island-main: transparent;
+  --font-display: "Segoe UI Variable Display", "Inter Display", "SF Pro Display", Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Segoe UI Variable Text", "Segoe UI", Inter, "SF Pro Text", ui-sans-serif, system-ui, sans-serif;
+  --ink: var(--text);
+  --on-ink: #121214;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  font-family: var(--font-body);
+  font-feature-settings: "cv11", "ss01";
+}
+:root[data-theme="light"] {
+  --bg: #f7f7f8;
+  --shell: #f7f7f8;
+  --panel: #ffffff;
+  --panel-2: #efeff1;
+  --panel-3: #e2e2e6;
+  --text: #17171a;
+  --muted: #5f5f68;
+  --faint: #8e8e97;
+  --border: #0000000d;
+  --border-strong: #0000001a;
+  --shadow: #00000026;
+  --hover: #0000000a;
+  --press: #00000012;
+  --danger: #c4373d;
+  --warning: #8d5a07;
+  --accent-ink: color-mix(in srgb, var(--accent) 55%, #1b1b20);
+  --on-accent: #ffffff;
+  --on-ink: #f7f7f8;
+}
+:root[data-contrast="high"] { --border: #ffffff30; --border-strong: #ffffff55; --muted: #c8c8cf; --faint: #a6a6ae; }
+:root[data-theme="light"][data-contrast="high"] { --border: #00000030; --border-strong: #00000055; --muted: #3a3a42; --faint: #55555d; }
+:root[data-corners="soft"] { --surface-radius: 8px; --control-radius: 6px; }
+:root[data-corners="square"] { --surface-radius: 2px; --control-radius: 2px; }
+
+body { background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--text); }
+:root ::-webkit-scrollbar { width: 8px; height: 8px; }
+:root ::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: color-mix(in srgb, var(--text) 12%, transparent) padding-box; }
+:root ::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text) 24%, transparent); }
+
+/* ---------- Shell: one continuous surface ---------- */
+:root .desktopShell,
+:root[data-glass="on"] .desktopShell {
+  background: var(--bg);
+  border-color: var(--border);
+}
+:root[data-glass="on"] .desktopShell { background: color-mix(in srgb, var(--bg) calc(var(--glass-opacity, .9) * 100%), transparent); }
+
+/* The music is the only colour: the playing album washes the top of the app. */
+:root .desktopShell .appAtmosphere,
+:root .desktopShell .appAtmosphere.hasArtwork {
+  inset: -30% -10% auto -10%;
+  height: 70%;
+  opacity: 0;
+  filter: blur(120px) saturate(1.25);
+  background-image: none;
+  transition: opacity 900ms var(--ease);
+  -webkit-mask-image: linear-gradient(to bottom, #000 20%, transparent 85%);
+  mask-image: linear-gradient(to bottom, #000 20%, transparent 85%);
+}
+:root .desktopShell .appAtmosphere.hasArtwork { opacity: .2; }
+:root[data-background="subtle"] .desktopShell .appAtmosphere.hasArtwork { opacity: .1; }
+:root[data-background="solid"] .desktopShell .appAtmosphere { display: none; }
+:root[data-theme="light"] .desktopShell .appAtmosphere.hasArtwork { opacity: .14; }
+
+:root .desktopShell > .sidebar,
+:root .desktopShell > .mainPane,
+:root .desktopShell > .sideInspector,
+:root .desktopShell > .playerBar,
+:root[data-glass="on"] .desktopShell > .sidebar,
+:root[data-glass="on"] .desktopShell > .mainPane,
+:root[data-glass="on"] .desktopShell > .sideInspector,
+:root[data-glass="on"] .desktopShell > .playerBar {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+:root .desktopShell > .mainPane,
+:root[data-glass="on"] .desktopShell > .mainPane { background: transparent; }
+:root .desktopShell > .sideInspector,
+:root[data-glass="on"] .desktopShell > .sideInspector { border-left: 1px solid var(--border); }
+:root .desktopShell > .playerBar,
+:root[data-glass="on"] .desktopShell > .playerBar { border-top: 1px solid var(--border); }
+
+/* ---------- Title bar ---------- */
+.toolbarBrand { gap: 8px; padding-left: 20px; }
+.toolbarBrand > svg { color: var(--text); filter: none; }
+.toolbarBrand > span { font-family: var(--font-display); font-size: 16px; font-weight: 600; letter-spacing: -.02em; }
+.shellToolbar .titleGroup h1 { font-family: var(--font-body); font-size: 12.5px; font-weight: 500; color: var(--faint); }
+.shellToolbar .iconButton { border-radius: var(--control-radius); color: var(--muted); }
+.shellToolbar .iconButton:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+.shellToolbar .iconButton.active { color: var(--text); background: var(--press); }
+.shellToolbar .searchBox {
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
+  background: var(--hover);
+  box-shadow: none;
+}
+.shellToolbar .searchBox:focus-within { border-color: var(--border-strong); background: var(--panel); box-shadow: none; }
+.shellToolbar .searchBox kbd { border: 0; border-radius: 4px; background: transparent; color: var(--faint); font-family: var(--font-body); }
+.quickScanButton { color: var(--faint); }
+
+/* ---------- Sidebar ---------- */
+:root .desktopShell > .sidebar { padding: 6px 10px 10px 12px; }
+.desktopShell .sidebar .navItem {
+  min-height: 32px;
+  border-radius: var(--control-radius);
+  color: var(--muted);
+  font-weight: 500;
+  background: transparent;
+  box-shadow: none;
+}
+.desktopShell .sidebar .navItem > svg { color: var(--faint); }
+.desktopShell .sidebar .navItem:hover { color: var(--text); background: var(--hover); }
+.desktopShell .sidebar .navItem:hover > svg { color: var(--muted); }
+.desktopShell .sidebar .navItem.active {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--press);
+  box-shadow: none;
+}
+.desktopShell .sidebar .navItem.active > svg,
+.desktopShell .sidebar .navItem.active svg { color: var(--text); }
+.desktopShell .sidebar .navItem.active::before,
+.desktopShell .sidebar .navTreeChildren .navItem.active::before { display: none; }
+.desktopShell .sidebar .navTreeChildren { border-left: 0; margin-left: 0; padding-left: 26px; }
+.desktopShell .sidebar .navTreeChildren .navItem { min-height: 29px; }
+.navCount { font-family: var(--font-body); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--faint); }
+.navItem.active .navCount { color: var(--muted); }
+.navJamHint { border: 0; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; font-weight: 600; letter-spacing: 0; color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* Search lives in the title bar; one place is enough. */
+.desktopShell .sidebar .sidebarSearch,
+.desktopShell .sidebar .localLibraryNote,
+.desktopShell .sidebar > .brand { display: none; }
+.sidebarCollections { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.sidebarCollections .navGroupLabel { padding-left: 10px; font-size: 11.5px; font-weight: 500; color: var(--faint); letter-spacing: 0; text-transform: none; }
+.sidebarCollections .navGroupLabel svg { display: none; }
+.sidebarAlbum { border-radius: var(--control-radius); }
+.sidebarAlbum:hover { background: var(--hover); }
+.sidebarAlbum.active { background: var(--press); }
+.sidebarAlbum > .cover, .sidebarAlbum .cover { border-radius: 5px; }
+.sidebarAlbum small { color: var(--faint); }
+.sidebarFooter { border-top: 0; }
+
+/* ---------- Typography ---------- */
+.libraryHero h2, .collectionIntro h2, .homeHeading h2, .playlistHeroText h2, .spotifyPlaylistHero h3, .settingsHero h2, .statsHero h2, .downloaderHero h2,
+.desktopShell .libraryHero h2, .desktopShell .collectionIntro h2, .homeGreeting h2, .statsHeading h2, .downloaderView h2, .playlistsIntro h2,
+.desktopShell .homeGreeting h2, .desktopShell .statsHeading h2 {
+  font-family: var(--font-display);
+  font-weight: 650;
+  font-stretch: 100%;
+  letter-spacing: -.035em;
+  line-height: 1;
+  color: var(--text);
+}
+.desktopShell .libraryHero h2, .desktopShell .collectionIntro h2, .homeHeading h2, .desktopShell .homeGreeting h2,
+.desktopShell .statsHeading h2, .desktopShell .playlistsIntro h2, .desktopShell .downloaderView .downloaderHero h2 { font-size: clamp(34px, 3.6vw, 52px); }
+.homeSectionHeading h3, .desktopShell .homeSectionHeading h3 { font-family: var(--font-display); font-weight: 600; font-size: 17px; letter-spacing: -.01em; }
+/* Labels above titles repeat what the sidebar already says. */
+.libraryEyebrow, .desktopShell .libraryEyebrow, .playlistEyebrow, .settingsHero .eyebrow, .settingsHero > div > .eyebrow { display: none; }
+.libraryFacts, .desktopShell .libraryFacts, .libraryDescription { font-family: var(--font-body); color: var(--muted); font-size: 13px; letter-spacing: 0; }
+
+/* ---------- Buttons & fields ---------- */
+.primaryAction,
+.desktopShell .libraryActions .libraryPlay,
+.libraryActions .libraryPlay {
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+  box-shadow: none;
+  transition: background 150ms var(--ease), transform 150ms var(--ease);
+}
+.primaryAction:hover:not(:disabled),
+.libraryActions .libraryPlay:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 86%, var(--bg));
+  transform: none;
+  box-shadow: none;
+}
+.primaryAction:active:not(:disabled), .libraryActions .libraryPlay:active:not(:disabled) { transform: scale(.98); }
+.primaryAction svg, .libraryActions .libraryPlay svg { color: inherit; }
+.primaryAction:disabled { background: var(--panel-3); color: var(--faint); }
+.secondaryAction,
+.desktopShell .libraryActions > button:not(.libraryPlay) {
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  box-shadow: none;
+}
+.secondaryAction:hover:not(:disabled),
+.desktopShell .libraryActions > button:not(.libraryPlay):hover:not(:disabled) { background: var(--hover); border-color: color-mix(in srgb, var(--text) 22%, transparent); }
+.dangerAction { border-radius: 999px; box-shadow: none; }
+.iconButton { border-radius: var(--control-radius); box-shadow: none; }
+.iconButton:hover:not(:disabled) { background: var(--hover); }
+.iconButton.active { color: var(--text); }
+.borderedIconButton { border-color: var(--border-strong); background: transparent; }
+input[type="text"], input[type="search"], input[type="url"], input:not([type]), select, textarea {
+  border-radius: var(--control-radius);
+  border-color: var(--border-strong);
+  background-color: transparent;
+  box-shadow: none;
+}
+input[type="text"]:focus, input[type="search"]:focus, input[type="url"]:focus, input:not([type]):focus, select:focus, textarea:focus {
+  border-color: color-mix(in srgb, var(--text) 35%, transparent);
+  box-shadow: none;
+}
+select option { background: var(--panel); color: var(--text); }
+input[type="range"] { accent-color: var(--text); }
+:focus-visible { outline-color: var(--accent); }
+.chip, .providerBadge { border-radius: 999px; border-color: var(--border-strong); background: transparent; color: var(--muted); }
+
+/* Switches: monochrome until on. */
+.switch, .toggleSwitch { box-shadow: none; }
+
+/* Segmented tabs: text tabs with a quiet pill. */
+.segmentedTabs {
+  gap: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--hover);
+}
+.segmentedTabs > button { border: 0; border-radius: 999px; color: var(--muted); background: transparent; box-shadow: none; }
+.segmentedTabs > button:hover:not(:disabled) { color: var(--text); }
+.segmentedTabs > button.active { color: var(--text); background: var(--panel-3); border: 0; box-shadow: none; }
+.segmentedTabs > button.active > svg { color: var(--text); }
+.segmentedTabs .segmentedIndicator, .segmentedTabs > span[aria-hidden] { background: var(--panel-3); box-shadow: none; border: 0; }
+.inspectorHeader > .segmentedTabs > button.active { background: var(--panel-3); border: 0; }
+
+/* ---------- Song list ---------- */
+.virtualTable .tableHeader,
+.desktopShell .virtualTable .tableHeader,
+.librarySongPage .tableHeader,
+:root[data-glass="on"] .desktopShell .tableHeader,
+:root[data-glass="on"] .librarySongPage .tableHeader {
+  background: var(--bg);
+  backdrop-filter: none;
+  border-bottom: 1px solid var(--border);
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.tableSurface, .desktopShell .tableSurface, :root[data-glass="on"] .desktopShell .tableSurface { border: 0; background: transparent; box-shadow: none; }
+.desktopShell .virtualTable .trackRow,
+.virtualTable .trackRow { border-radius: var(--control-radius); border-bottom-color: transparent; }
+.desktopShell .virtualTable .trackRow:hover,
+:root[data-glass="on"] .desktopShell .trackRow:hover { background: var(--hover); }
+.desktopShell .virtualTable .trackRow.current,
+:root[data-glass="on"] .desktopShell .trackRow.current,
+.virtualTable .trackRow.current { background: var(--hover); box-shadow: none; }
+.trackRow.current::before { display: none; }
+.trackRow.current .titleCell strong, .trackRow.current .trackTitle, .trackRow.current .rowPlayGlyph { color: var(--accent-ink); }
+.desktopShell .virtualTable .cover.sm { border-radius: 4px; }
+.trackRow .rowIndex, .trackRow [role="cell"]:last-child { font-family: var(--font-body); font-variant-numeric: tabular-nums; color: var(--faint); }
+.trackFormat { border: 0; padding: 0; background: transparent; color: var(--faint); font-size: 10.5px; letter-spacing: 0; }
+.metadataLink { color: var(--muted); }
+.metadataLink:hover:not(:disabled) { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- Cards & artwork ---------- */
+.homeAlbumArt, .albumCardArtwork, .playlistHeroCover, .collectionArtwork { border-radius: 8px; box-shadow: none; }
+.homeAlbumArt img, .homeAlbumArt .cover, .albumCardArtwork img, .albumCardArtwork .cover { border-radius: 8px; transition: transform 400ms var(--ease), filter 300ms var(--ease); }
+.homeAlbumCard:hover .homeAlbumArt img, .homeAlbumCard:hover .homeAlbumArt .cover,
+.mediaCard:hover .albumCardArtwork img, .mediaCard:hover .albumCardArtwork .cover { transform: none; filter: brightness(1.08); }
+.desktopShell .mediaCard, .mediaCard { border: 0; border-radius: 10px; background: transparent; box-shadow: none; }
+.desktopShell .mediaCard:hover, .mediaCard:hover { background: transparent; }
+.homeAlbumCard strong, .mediaCard strong { font-weight: 600; font-size: 13px; letter-spacing: -.005em; }
+.homeAlbumCard small, .mediaCard small { color: var(--muted); }
+.albumOpenIcon { display: none; }
+
+/* ---------- Home ---------- */
+.homeShortcut,
+:root[data-glass="on"] .desktopShell .homeShortcut,
+:root[data-glass="on"] .homeShortcut {
+  border: 1px solid var(--border);
+  border-radius: var(--surface-radius);
+  background: transparent;
+  box-shadow: none;
+}
+.homeShortcut:hover { border-color: var(--border-strong); background: var(--hover); }
+.homeShortcut .shortcutIcon,
+.homeShortcut.favorites .shortcutIcon,
+.homeShortcut.recent .shortcutIcon { border-radius: 8px; color: var(--muted); background: var(--hover); }
+.homeShortcut .shortcutPlay { border-radius: 999px; color: var(--on-ink); background: var(--ink); box-shadow: none; }
+.homeContinue,
+:root[data-glass="on"] .homeContinue,
+.desktopShell .homeContinue {
+  border: 1px solid var(--border);
+  border-radius: var(--surface-radius);
+  background: transparent;
+  box-shadow: none;
+  overflow: hidden;
+}
+.homeContinueBackdrop { opacity: .28; filter: blur(40px) saturate(1.2); }
+.homeContinuePlay { border-radius: 999px; color: var(--on-ink); background: var(--ink); box-shadow: none; }
+.homeContinueText small, .homeContinueText > span:first-child { color: var(--muted); letter-spacing: 0; text-transform: none; }
+
+/* ---------- Panels, settings and dialogs ---------- */
+.settingsPanel,
+.desktopShell .settingsPanel,
+:root[data-glass="on"] .desktopShell .settingsPanel {
+  border: 1px solid var(--border);
+  border-radius: var(--surface-radius);
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.settingsHero, .desktopShell .settingsHero { border: 0; background: transparent; box-shadow: none; padding-inline: 0; }
+.settingsHero h2 { font-size: clamp(28px, 3vw, 40px); }
+.settingsGroupHeader svg, .settingsPanel h3 svg { color: var(--muted); }
+.sideInspector, .desktopShell .sideInspector { background: transparent; }
+.inspectorHeader { border-bottom: 0; }
+.inspectorEmpty, .queueEmptyState { color: var(--faint); }
+.inspectorEmpty svg, .queueEmptyState svg { opacity: .5; }
+.embeddedQueue .queueSection > header, .queueSection > header { font-size: 12px; font-weight: 500; color: var(--faint); text-transform: none; letter-spacing: 0; }
+.embeddedQueue .queueTrack, .queueTrack { border-radius: var(--control-radius); }
+.embeddedQueue .queueTrack:hover, .queueTrack:hover { background: var(--hover); }
+.embeddedQueue .queueTrack.current, .queueTrack.current { background: var(--hover); box-shadow: none; }
+.queueTrack.current strong { color: var(--accent-ink); }
+.toastNotice {
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--panel-2);
+  backdrop-filter: none;
+  box-shadow: 0 16px 40px -16px var(--shadow);
+  max-width: min(440px, calc(100vw - 32px));
+}
+.toastNotice > svg { color: var(--accent-ink); }
+.contextMenu, .songContextMenu, [role="menu"] {
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--panel-2);
+  backdrop-filter: none;
+  box-shadow: 0 18px 44px -16px var(--shadow);
+}
+.contextMenu button:hover, [role="menu"] button:hover, [role="menuitem"]:hover { background: var(--hover); }
+.errorBanner { border-radius: var(--control-radius); }
+
+/* ---------- Player ---------- */
+:root .desktopShell > .playerBar,
+:root[data-glass="on"] .desktopShell > .playerBar {
+  position: relative;
+  min-height: 76px;
+  padding: 8px 18px 8px 14px;
+  background: var(--bg);
+}
+.playerBar::before { display: none; }
+.playerVisualizer, .playerBar .playerVisualizer { display: none; }
+.desktopShell .playerBar .playerCover .cover { width: 48px; height: 48px; border-radius: 6px; box-shadow: none; }
+.desktopShell .playerBar .playerTitleButton strong { font-family: var(--font-body); font-size: 13.5px; font-weight: 600; letter-spacing: -.005em; }
+.desktopShell .playerBar .playerArtistButton { font-size: 12px; color: var(--muted); }
+.playerBar .playerTrackActions .favoriteButton.active { color: var(--accent-ink); }
+.playerBar .transportButtons .iconButton { color: var(--muted); border-radius: 999px; }
+.playerBar .transportButtons .iconButton:hover:not(:disabled) { color: var(--text); background: transparent; }
+.playerBar .transportButtons .iconButton.active,
+.desktopShell .playerBar .iconButton.active { color: var(--accent-ink); }
+.playerBar .transportButtons .iconButton.active::after { width: 3px; height: 3px; margin-left: -1.5px; bottom: 3px; background: currentColor; box-shadow: none; }
+.desktopShell .playerBar .playButton,
+.playerBar .playButton {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  color: var(--on-ink);
+  background: var(--ink);
+  box-shadow: none;
+  transition: transform 150ms var(--ease);
+}
+.desktopShell .playerBar .playButton:hover:not(:disabled),
+.playerBar .playButton:hover:not(:disabled) { background: var(--ink); transform: scale(1.05); }
+.playerBar .playButton:active:not(:disabled) { transform: scale(.96); }
+.playerBar .playButton:disabled { color: var(--faint); background: var(--panel-3); }
+.playerBar.isPlaying .playButton { animation: none; }
+.desktopShell .playerBar .transportButtons { gap: 14px; }
+.playerBar .seekRow span { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--faint); }
+.playerBar .queueButton { border-radius: 999px; }
+.queueButtonCount { background: var(--press); color: var(--text); box-shadow: none; }
+
+/* Ranges: a thin line that thickens under the pointer. */
+.seekRow input[type="range"], .volume input[type="range"], .heroProgress input, .heroVolume input {
+  height: 3px;
+  border-radius: 999px;
+  background:
+    linear-gradient(var(--text), var(--text)) 0 0 / max(var(--range-progress, 0%), 1px) 100% no-repeat,
+    color-mix(in srgb, var(--text) 14%, transparent);
+  transition: height 120ms var(--ease);
+}
+.seekRow input[type="range"]:hover, .volume input[type="range"]:hover { height: 5px; }
+.seekRow input[type="range"]:hover, .heroProgress input:hover {
+  background:
+    linear-gradient(var(--accent), var(--accent)) 0 0 / max(var(--range-progress, 0%), 1px) 100% no-repeat,
+    color-mix(in srgb, var(--text) 14%, transparent);
+}
+.seekRow input[type="range"]::-webkit-slider-thumb, .volume input[type="range"]::-webkit-slider-thumb,
+.heroProgress input::-webkit-slider-thumb, .heroVolume input::-webkit-slider-thumb {
+  width: 11px;
+  height: 11px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: none;
+  opacity: 0;
+  transition: opacity 120ms var(--ease);
+}
+.seekRow input[type="range"]:hover::-webkit-slider-thumb, .volume input[type="range"]:hover::-webkit-slider-thumb,
+.heroProgress input:hover::-webkit-slider-thumb, .heroVolume input:hover::-webkit-slider-thumb,
+.seekRow input[type="range"]:focus-visible::-webkit-slider-thumb, .volume input[type="range"]:focus-visible::-webkit-slider-thumb { opacity: 1; transform: none; }
+
+/* ---------- Now playing (full screen) ---------- */
+.nowPlayingView { background: #0c0c0e; --tab-text: #ededef; --tab-muted: #9a9aa2; }
+.nowPlayingTint {
+  background: linear-gradient(180deg, #0c0c0e33, #0c0c0ecc 55%, #0c0c0e);
+}
+.nowPlayingBackdrop { opacity: .5; filter: blur(110px) saturate(1.3); }
+.nowPlayingArtwork .cover.lg { border-radius: 10px; box-shadow: 0 40px 80px -40px #000; }
+.heroTitleRow h2.heroTrackTitle { font-family: var(--font-display); font-weight: 650; font-stretch: 100%; letter-spacing: -.035em; line-height: 1; }
+.heroArtistLink { color: #ededefaa; }
+.heroPlayButton,
+.heroPlayButton:hover { color: #0c0c0e; background: #ededef; box-shadow: none; }
+.heroControl[aria-pressed="true"] { color: var(--accent-ink); }
+
+/* ---------- Downloader activity (from 12.7) ---------- */
+.sidebar .navDownloadBadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 34px;
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--press);
+  color: var(--text);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sidebar .navDownloadDot { box-shadow: none; }
+
+/* ---------- Motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :root .desktopShell .appAtmosphere { transition: none; }
+}
+
+/* Earlier themes painted the page itself; Quiet keeps it plain. */
+html, body, :root body { background: var(--bg); background-image: none; }
+
+/* ---------- Glass: the whole window is one translucent sheet ----------
+ * With "Glass & blur" on, Windows acrylic shows through the window evenly;
+ * nothing inside gets its own frosted layer, sheen, or lit edge. */
+:root[data-glass="on"],
+:root[data-glass="on"][data-theme="light"] {
+  --glass-tint: transparent;
+  --glass-island: transparent;
+  --glass-main: transparent;
+  --glass-card: transparent;
+  --glass-surface: transparent;
+  --glass-chrome: transparent;
+  --glass-edge: var(--border);
+  --glass-edge-soft: var(--border);
+  --glass-sheen: none;
+  --island-bg: transparent;
+  --island-main: transparent;
+}
+:root[data-glass="on"] .desktopShell,
+:root[data-glass="on"][data-native="true"] .desktopShell {
+  background: color-mix(in srgb, var(--bg) calc(var(--glass-opacity, .65) * 100% + 25%), transparent);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: none;
+}
+:root[data-glass="on"][data-native="false"] body { background: var(--bg); }
+:root[data-glass="on"] .desktopShell > .mainPane,
+:root[data-glass="on"] .desktopShell > .sidebar,
+:root[data-glass="on"] .desktopShell > .shellToolbar,
+:root[data-glass="on"] .desktopShell > .playerBar,
+:root[data-glass="on"] .sideInspector { background: transparent; background-image: none; backdrop-filter: none; box-shadow: none; }
+:root[data-glass="on"] .desktopShell :is(.homeShortcut, .settingsPanel, .jamCard, .dlSurface, .dlHistory ul, .spotifySetup, .spotifyDevicePanel, .namingTemplateCard, .roomAddressRow, .nearbyRoom, .jamPermissionCard, .spotifySearch, .jamModeSwitch > button, .dlSide > section) {
+  background-color: transparent;
+  background-image: none;
+  border-color: var(--border);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+:root[data-glass="on"] .desktopShell :is(.tableHeader, .librarySongPage .tableHeader) {
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  backdrop-filter: none;
+}
+:root[data-glass="on"] .desktopShell .libraryHero { background: none; }
+:root[data-glass="on"] .desktopShell .trackRow:hover { background: var(--hover); }
+:root[data-glass="on"] .desktopShell .trackRow.current { background: var(--hover); }
+:root[data-glass="on"] .desktopShell .shellToolbar .searchBox { background: var(--hover); border-color: transparent; box-shadow: none; }
+:root[data-glass="on"] .desktopShell .homeAlbumArt,
+:root[data-glass="on"] .desktopShell .homeContinue { box-shadow: none; }
+:root[data-glass="on"] :is(.dialogPanel, .contextMenu, .toastNotice) {
+  background-color: var(--panel-2);
+  background-image: none;
+  border-color: var(--border-strong);
+  box-shadow: 0 18px 44px -16px var(--shadow);
+  backdrop-filter: none;
+}
+
+/* Navigation: selection is a neutral fill, never colour. */
+:root .desktopShell .sidebar .navItem.active,
+:root[data-glass="on"] .desktopShell .sidebar .navItem.active,
+:root[data-theme="light"] .desktopShell .sidebar .navItem.active {
+  color: var(--text);
+  background: var(--press);
+  box-shadow: none;
+}
+
+/* Page headers sit on the page, not in a tinted box. */
+.libraryHero, .desktopShell .libraryHero, .collectionIntro, .playlistsIntro, .statsHeading, .homeGreeting {
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+/* ---------- Surfaces in feature pages ---------- */
+.downloaderView.dlView .dlSurface,
+.dlView .dlSide > section,
+.dlView .dlHistory ul,
+.downloaderView.dlView .namingTemplateCard,
+.spotifyStudio .spotifySetup,
+.spotifyStudio .spotifyDevicePanel,
+.jamCard, .roomAddressRow, .nearbyRoom, .jamPermissionCard,
+:root[data-theme="light"] .downloaderView.dlView .dlSurface,
+:root[data-theme="light"] .dlView .dlSide > section {
+  border: 1px solid var(--border);
+  border-radius: var(--surface-radius);
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.dlView .dlSide .dlHistory ul { border: 0; }
+.dlView .dlTips li > svg { color: var(--faint); }
+.dlView .dlHistory h3, .dlView .dlTips h3, .dlView .dlQueue h3 { font-family: var(--font-display); font-weight: 600; font-size: 15px; letter-spacing: -.01em; }
+.dlView .dlQueue { border-color: var(--border); background: transparent; }
+.dlView .dlQueue h3 > span { background: var(--press); color: var(--text); }
+.dlView .dlQueueNotice { color: var(--muted); }
+.downloadPasteButton, .dlView .downloadPasteButton { border-radius: 999px; border-color: var(--border-strong); background: transparent; box-shadow: none; }
+.downloaderView .downloadUrlField, .dlView .downloadUrlField {
+  border-color: var(--border-strong);
+  border-radius: var(--control-radius);
+  background: transparent;
+  box-shadow: none;
+}
+.downloaderView .downloadUrlField:focus-within, .dlView .downloadUrlField:focus-within { border-color: color-mix(in srgb, var(--text) 35%, transparent); box-shadow: none; }
+.dlView .downloadFormats label, .dlView .downloadModes button, .dlView .sourceTabs button {
+  border-radius: 999px;
+  box-shadow: none;
+}
+.downloaderStatus, .dlView .downloaderStatus { border-radius: 999px; border-color: var(--border-strong); background: transparent; box-shadow: none; }
+.dlView .dlProgress, .dlView .downloadProgress { border-color: var(--border); background: transparent; box-shadow: none; }
+
+/* Glass rules from earlier themes also paint the atmosphere; keep it artwork-only. */
+:root[data-glass="on"] .desktopShell .appAtmosphere,
+:root[data-glass="on"][data-theme="light"] .desktopShell .appAtmosphere,
+:root[data-glass="on"][data-background="subtle"] .desktopShell .appAtmosphere {
+  inset: -30% -10% auto -10%;
+  height: 70%;
+  opacity: 0;
+  background-image: none;
+  filter: blur(120px) saturate(1.25);
+}
+:root[data-glass="on"] .desktopShell .appAtmosphere.hasArtwork { opacity: .2; }
+:root[data-glass="on"][data-background="subtle"] .desktopShell .appAtmosphere.hasArtwork { opacity: .1; }
+:root[data-glass="on"][data-theme="light"] .desktopShell .appAtmosphere.hasArtwork { opacity: .14; }
+
+/* ---------- Details ---------- */
+.rowFavorite, .trackRow .rowFavorite { color: var(--accent-ink); }
+.libraryListToolbar > span:first-child { visibility: hidden; }
+.settingsGroupHeader { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; color: var(--faint); }
+.homeContinueBackdrop { display: none; }
+.homeContinue .homeContinueText strong, .homeContinue strong { color: var(--text); }
+.homeContinue .homeContinueText, .homeContinue small, .homeContinue span { text-shadow: none; }
+.homeContinue:hover { border-color: var(--border-strong); }
+.nowPlayingArtwork::after, .nowPlayingArtwork::before { display: none; }
+.nowPlayingView .segmentedTabs > button.active { background: #ffffff1f; color: #ededef; }
+.nowPlayingView .segmentedTabs { background: #ffffff0f; }
+:root .desktopShell .appAtmosphere.hasArtwork,
+:root[data-glass="on"] .desktopShell .appAtmosphere.hasArtwork { opacity: .26; }
+:root[data-theme="light"] .desktopShell .appAtmosphere.hasArtwork,
+:root[data-glass="on"][data-theme="light"] .desktopShell .appAtmosphere.hasArtwork { opacity: .16; }
+.mainPane, .contentArea { position: relative; z-index: 1; }
+.artworkGlow { display: none; }
+.homeShortcut .shortcutPlay { color: var(--muted); background: transparent; border: 1px solid var(--border-strong); }
+.homeShortcut:hover .shortcutPlay, .homeShortcut .shortcutPlay:hover { color: var(--on-ink); background: var(--ink); border-color: transparent; }
+
+/* Folders and playlists */
+.folderToolbar, .desktopShell .folderToolbar, :root[data-glass="on"] .desktopShell .folderToolbar {
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.folderCard, .desktopShell .folderCard, :root[data-glass="on"] .desktopShell .folderCard {
+  border: 1px solid var(--border);
+  border-radius: var(--surface-radius);
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.folderCard:hover { border-color: var(--border-strong); background: var(--hover); }
+.folderIcon { color: var(--muted); background: var(--hover); box-shadow: none; }
+.playlistPlayButton, .playlistActionBar .playlistPlayButton, .playlistCardPlay {
+  border: 0;
+  color: var(--on-ink);
+  background: var(--ink);
+  box-shadow: none;
+}
+.playlistCard, .playlistGridItem { box-shadow: none; }
+.playlistHero { box-shadow: none; }
+.emptyState h3, .emptyState strong { font-family: var(--font-display); letter-spacing: -.01em; }
+.emptyState svg, .emptyStateIcon { color: var(--faint); background: transparent; box-shadow: none; }
+
+/* ==========================================================================
+   13.1 — refinements and every window size
+   ========================================================================== */
+
+/* Native parts (scrollbars, selects, date pickers) follow the theme. */
+:root, :root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
+
+/* One scrollbar everywhere: thin, no arrow buttons, no track. */
+:root ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+:root ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+:root ::-webkit-scrollbar-corner { background: transparent; }
+:root ::-webkit-scrollbar-track { background: transparent; }
+:root ::-webkit-scrollbar-thumb {
+  min-height: 40px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 14%, transparent) padding-box;
+}
+:root ::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text) 28%, transparent); }
+.desktopShell .sidebar nav::-webkit-scrollbar { width: 8px; }
+.desktopShell .sidebar nav::-webkit-scrollbar-thumb { background-color: transparent; }
+.desktopShell .sidebar nav:hover::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--text) 14%, transparent); }
+
+/* Segmented tabs: one sliding pill, no outline. */
+.segmentedTabs .tabIndicator {
+  border: 0;
+  border-radius: 999px;
+  background: var(--panel-3);
+  box-shadow: none;
+}
+.segmentedTabs > button.active,
+.inspectorHeader > .segmentedTabs > button.active { background: transparent; }
+.segmentedTabs:has(.tabIndicator) > button.active { background: transparent; }
+:root[data-contrast="high"] .segmentedTabs .tabIndicator { border: 1px solid var(--text); }
+.nowPlayingHeader .nowPlayingModeSwitch,
+.nowPlayingModeSwitch {
+  gap: 2px !important;
+  padding: 3px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffff12;
+  backdrop-filter: blur(12px);
+}
+.nowPlayingHeader .nowPlayingModeSwitch button,
+.nowPlayingModeSwitch button { min-height: 30px; border: 0; border-radius: 999px; color: #ffffff99; background: transparent; box-shadow: none; }
+.nowPlayingHeader .nowPlayingModeSwitch button.active,
+.nowPlayingModeSwitch button.active { color: #fff; background: transparent; border: 0; box-shadow: none; }
+.nowPlayingModeSwitch .tabIndicator { background: #ffffff24; }
+
+/* Switches: monochrome, like the buttons. */
+.switchControl { width: 38px; height: 22px; flex-basis: 38px; }
+.switchTrack {
+  padding: 3px;
+  border: 0;
+  background: var(--panel-3);
+  box-shadow: none;
+}
+.switchTrack > span {
+  width: 16px;
+  height: 16px;
+  background: var(--muted);
+  box-shadow: none;
+  transition: transform 180ms var(--ease), background 160ms var(--ease);
+}
+.switchControl input:checked + .switchTrack { border: 0; background: var(--text); box-shadow: none; }
+.switchControl input:checked + .switchTrack > span { transform: translateX(16px); background: var(--bg); }
+.switchControl input:hover:not(:disabled) + .switchTrack > span { background: var(--text); }
+.switchControl input:checked:hover:not(:disabled) + .switchTrack > span { background: var(--bg); }
+
+/* Plain range inputs (settings sliders). */
+input[type="range"] { accent-color: var(--text); }
+
+/* Long paths stay on one line. */
+.folderRow { min-width: 0; }
+.folderRow > div { min-width: 0; }
+.folderRow strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settingsPanel, .settingsPanel * { min-width: 0; }
+.settingsPanel { border-radius: var(--surface-radius); }
+.toggleRow, .toggleCard { border-color: var(--border); background: transparent; box-shadow: none; }
+
+/* ---------- Window sizes ---------- */
+
+/* The page never scrolls sideways, whatever the size. */
+.desktopShell, .desktopShell > .mainPane, .contentArea, .routeStage { min-width: 0; max-width: 100%; }
+.mainPane img, .mainPane svg { max-width: 100%; }
+.mainPane :is(h1, h2, h3, strong, p) { overflow-wrap: anywhere; }
+.desktopShell .libraryHero h2, .desktopShell .homeGreeting h2, .desktopShell .collectionIntro h2 { overflow-wrap: normal; word-break: normal; }
+
+/* Big screens: keep reading widths sensible and let grids use the room. */
+@media (min-width: 1800px) {
+  .homeAlbumGrid, .cardGrid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+  .downloaderView.dlView { margin-inline: auto; }
+}
+
+/* Narrow: the sidebar becomes an icon rail. */
+@media (max-width: 900px) {
+  :root .desktopShell > .sidebar { padding: 6px 8px 8px; }
+  .desktopShell .sidebar .navTreeChildren,
+  .desktopShell .sidebar .navTreeChildren.collapsed { padding-left: 0; gap: 2px; }
+  .desktopShell .sidebar .navItem { min-height: 36px; padding: 0; justify-content: center; }
+  .desktopShell .sidebar .navItem > svg { color: var(--muted); }
+  .desktopShell .sidebar .navItem.active > svg { color: var(--text); }
+  .desktopShell .sidebar .navGroup { margin-top: 0; }
+  .desktopShell .sidebar .sidebarCollections { display: none; }
+  .desktopShell .sidebar .navDownloadBadge { display: none; }
+  .toolbarBrand { padding-left: 0; }
+  .toolbarBrand > svg { margin: 0 auto; }
+}
+.sidebar.compact .sidebarCollections { display: none; }
+.sidebar.compact .navTreeChildren, .sidebar.compact .navTreeChildren.collapsed { padding-left: 0; }
+
+/* Short windows with the rail: tighter rows so more places fit before it scrolls. */
+@media (max-width: 900px) and (max-height: 760px) {
+  .desktopShell .sidebar .navItem { min-height: 31px; }
+  .desktopShell .sidebar .navTreeChildren { gap: 0; }
+}
+
+/* Small windows: tighter page padding and titles. */
+@media (max-width: 700px) {
+  .desktopShell .libraryHero h2, .desktopShell .collectionIntro h2, .desktopShell .homeGreeting h2,
+  .desktopShell .statsHeading h2, .desktopShell .playlistsIntro h2, .desktopShell .downloaderView .downloaderHero h2,
+  .settingsHero h2, .homeHeading h2 { font-size: 30px; }
+  .homeView { padding-inline: 18px; }
+  :root .desktopShell > .playerBar { padding: 8px 12px; }
+}
+@media (max-height: 620px) {
+  .desktopShell .libraryHero h2, .desktopShell .homeGreeting h2, .homeHeading h2 { font-size: 30px; }
+}
+.settingsPanel .accentCustom input[type="color"], .accentSwatches .accentCustom input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; }
+
+/* Small windows: the player is one slim row and the progress becomes a line
+   along its top edge, so the music gets the height. */
+@media (max-width: 700px) {
+  :root .desktopShell > .playerBar,
+  :root[data-glass="on"] .desktopShell > .playerBar {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    min-height: 64px;
+    padding: 9px 10px 8px 12px;
+    gap: 6px;
+  }
+  .desktopShell .playerBar .nowPlaying { grid-column: 1; grid-row: 1; min-width: 0; }
+  .desktopShell .playerBar .playerCover .cover { width: 42px; height: 42px; }
+  .desktopShell .playerBar .playerTrackActions { display: none; }
+  .desktopShell .playerBar .transport { grid-column: 2; grid-row: 1; display: flex; position: static; gap: 0; }
+  .desktopShell .playerBar .transportButtons { gap: 4px; }
+  .desktopShell .playerBar .transportButtons > button:first-child,
+  .desktopShell .playerBar .transportButtons > button:last-child { display: none; }
+  .desktopShell .playerBar .seekRow {
+    position: absolute;
+    top: -2px;
+    left: 0;
+    right: 0;
+    display: block;
+    height: 5px;
+    margin: 0;
+    padding: 0;
+  }
+  .desktopShell .playerBar .seekRow > span { display: none; }
+  .desktopShell .playerBar .seekRow input[type="range"] { display: block; width: 100%; height: 2px; margin: 1px 0 0; border-radius: 0; }
+  .desktopShell .playerBar .seekRow input[type="range"]:hover { height: 4px; margin-top: 0; }
+  .desktopShell .playerBar .playerUtilities { grid-column: 3; grid-row: 1; gap: 2px; }
+  .desktopShell .playerBar .playerUtilities > :not(.queueButton) { display: none; }
+  .desktopShell .playerBar .queueButtonLabel { display: none; }
+}
+
+/* Lyrics word wave with reduced motion (Windows "Animation effects" off, or
+   Loavy's own setting): words still fill as they're sung, they just don't jump. */
+@media (prefers-reduced-motion: reduce) {
+  .lyricsPanel .lyricWord,
+  .lyricsPanel .lyricWord[data-word-state="current"],
+  .lyricsPanel .lyricWord[data-word-state="sung"] {
+    transform: none;
+    filter: none;
+    text-shadow: none;
+    transition: none;
+    background-image: linear-gradient(var(--lyric-text), var(--lyric-text)), linear-gradient(var(--lyric-muted), var(--lyric-muted));
+    background-size: var(--word-fill, 0%) 100%, 100% 100%;
+    background-repeat: no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+:root[data-motion="reduced"] .lyricsPanel .lyricWord,
+:root[data-motion="reduced"] .lyricsPanel .lyricWord[data-word-state="current"],
+:root[data-motion="reduced"] .lyricsPanel .lyricWord[data-word-state="sung"] {
+  transform: none;
+  filter: none;
+  text-shadow: none;
+  transition: none;
+  background-image: linear-gradient(var(--lyric-text), var(--lyric-text)), linear-gradient(var(--lyric-muted), var(--lyric-muted));
+  background-size: var(--word-fill, 0%) 100%, 100% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}

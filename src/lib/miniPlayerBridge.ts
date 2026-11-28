@@ -2,6 +2,7 @@ import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { audioEngine, type AudioSnapshot } from "./audioEngine";
 import { toggleAudioTrackFavorite } from "./favoriteActions";
+import { t } from "./i18n";
 
 export const MINI_PLAYER_LABEL = "mini-player";
 export const MINI_PLAYER_READY_EVENT = "mini-player://ready";
@@ -129,7 +130,7 @@ export async function installMiniPlayerBridge(): Promise<() => void> {
     if (favoriteInFlight) return;
     const track = audioEngine.snapshot().current;
     if (!track || track.id <= 0) {
-      await sendActionResult({ action: "favorite", error: "Favorites are only available for local library songs." });
+      await sendActionResult({ action: "favorite", error: t("Favorites are only available for local library songs.") });
       return;
     }
 

@@ -77,6 +77,9 @@ async fn token_exchange(form: &[(&str, &str)]) -> Result<Value, String> {
     response.json().await.map_err(|_| "Spotify returned an invalid sign-in response.".into())
 }
 impl SpotifyState {
+    /// A fresh access token when an account is connected. The downloader uses
+    /// it to read complete albums and playlists; it never leaves Rust.
+    pub async fn optional_access_token(&self) -> Option<String> { self.access_token().await.ok() }
     async fn access_token(&self) -> Result<String, String> {
         let _refresh_guard = self.refresh_lock.lock().await;
         let session = self.inner.lock().await.session.clone().ok_or("Connect your Spotify account first.")?;

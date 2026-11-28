@@ -107,11 +107,13 @@ export type MediaDownloadRequest = {
   filenameTemplate: string;
   folderTemplate: string;
   applyFolderToSingle: boolean;
+  /** Browser whose YouTube sign-in yt-dlp may use ("firefox", "chrome", ...). */
+  cookiesFromBrowser?: string | null;
 };
 
 export type DownloadProgress = {
   source: DownloadSource;
-  phase: "preparing" | "reading" | "downloading" | "processing" | "embedding" | "saving";
+  phase: "preparing" | "reading" | "matching" | "downloading" | "processing" | "embedding" | "saving";
   percent: number | null;
   bytesWritten: number;
   totalBytes: number | null;
@@ -125,6 +127,8 @@ export type DownloadResult = {
   destination: string;
   files: string[];
   downloadedCount: number;
+  /** Songs that were already in the folder and were left as they were. */
+  skippedCount?: number;
   failedCount: number;
   warnings: string[];
   source: DownloadSource;

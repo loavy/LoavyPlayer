@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { api } from "./api";
 import type { LibraryFolderEntry } from "../types";
+import { t } from "./i18n";
 
 export type PlaylistAppearance = {
   name: string;
@@ -46,7 +47,7 @@ async function load() {
   if (snapshot.loaded) return;
   if (!loading) loading = api.getSetting(STORAGE_KEY).then((raw) => {
     const parsed: unknown = raw ? JSON.parse(raw) : {};
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Playlist appearance settings could not be read.");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(t("Playlist appearance settings could not be read."));
     const items = Object.fromEntries(Object.entries(parsed).flatMap(([key, value]) => {
       const item = normalize(value); return item ? [[key, item]] : [];
     }));
@@ -72,7 +73,7 @@ export function savePlaylistAppearance(folder: LibraryFolderEntry, appearance: P
     const items = { ...snapshot.items };
     if (appearance) {
       const validated = normalize(appearance);
-      if (!validated) throw new Error("Enter a playlist name.");
+      if (!validated) throw new Error(t("Enter a playlist name."));
       items[playlistKey(folder)] = validated;
     } else delete items[playlistKey(folder)];
     await api.setSetting(STORAGE_KEY, JSON.stringify(items));

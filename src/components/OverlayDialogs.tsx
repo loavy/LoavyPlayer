@@ -8,6 +8,7 @@ import {
   type ReactNode
 } from "react";
 import { createPortal } from "react-dom";
+import { t } from "../lib/i18n";
 
 type DialogShellProps = {
   title: string;
@@ -73,7 +74,7 @@ export function DialogShell({ title, description, children, onClose, danger, lab
             <h2 id={labelledBy}>{title}</h2>
             {description && <p id={`${labelledBy}-description`}>{description}</p>}
           </div>
-          <button className="iconButton" onClick={onClose} aria-label="Close dialog"><X size={18} /></button>
+          <button className="iconButton" onClick={onClose} aria-label={t("Close dialog")}><X size={18} /></button>
         </header>
         {children}
       </div>
@@ -106,7 +107,7 @@ export function ConfirmDialog({
     <DialogShell title={title} description={description} onClose={busy ? () => undefined : onClose} danger={danger} labelledBy={titleId}>
       {detail && <div className="dialogDetail">{detail}</div>}
       <footer className="dialogActions">
-        <button className="secondaryAction" onClick={onClose} disabled={busy} autoFocus>Cancel</button>
+        <button className="secondaryAction" onClick={onClose} disabled={busy} autoFocus>{t("Cancel")}</button>
         <button className={danger ? "primaryAction dangerAction" : "primaryAction"} onClick={onConfirm} disabled={busy}>
           {busy && <LoaderCircle className="spin" size={16} />}
           {confirmLabel}
@@ -165,7 +166,7 @@ export function PromptDialog({
         </label>
         {touched && validation && <p className="fieldError">{validation}</p>}
         <footer className="dialogActions">
-          <button type="button" className="secondaryAction" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="secondaryAction" onClick={onClose} disabled={busy}>{t("Cancel")}</button>
           <button type="submit" className="primaryAction" disabled={busy || !value.trim() || Boolean(validation)}>
             {busy && <LoaderCircle className="spin" size={16} />}
             {submitLabel}
@@ -178,18 +179,18 @@ export function PromptDialog({
 
 export function validateDisplayName(value: string) {
   const trimmed = value.trim();
-  if (!trimmed) return "Enter a name.";
-  if (trimmed.length > 120) return "Keep the name under 120 characters.";
-  if(/[\u0000-\u001f]/.test(trimmed)) return "Control characters are not allowed.";
+  if (!trimmed) return t("Enter a name.");
+  if (trimmed.length > 120) return t("Keep the name under 120 characters.");
+  if(/[\u0000-\u001f]/.test(trimmed)) return t("Control characters are not allowed.");
   return null;
 }
 
 export function validateWindowsFolderName(value: string) {
   const trimmed = value.trim();
-  if (!trimmed) return "Enter a folder name.";
-  if (trimmed === "." || trimmed === "..") return "Choose another folder name.";
-  if (/[<>:"/\\|?*\u0000-\u001f]/.test(trimmed)) return "That name contains a character Windows does not allow.";
-  if (/[. ]$/.test(value)) return "Folder names cannot end with a dot or space.";
-  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(trimmed)) return "That name is reserved by Windows.";
+  if (!trimmed) return t("Enter a folder name.");
+  if (trimmed === "." || trimmed === "..") return t("Choose another folder name.");
+  if (/[<>:"/\\|?*\u0000-\u001f]/.test(trimmed)) return t("That name contains a character Windows does not allow.");
+  if (/[. ]$/.test(value)) return t("Folder names cannot end with a dot or space.");
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(trimmed)) return t("That name is reserved by Windows.");
   return null;
 }

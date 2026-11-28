@@ -3,6 +3,7 @@ import { api } from "./api";
 import { audioEngine } from "./audioEngine";
 import { displayAlbum, displayArtist, displayTrackTitle } from "./format";
 import type { Track } from "../types";
+import { t } from "./i18n";
 
 export type ListeningEntry = { day: string; trackId: number; title: string; artist: string; album: string; milliseconds: number; plays: number };
 type StatsState = { entries: ListeningEntry[]; loaded: boolean; error: string | null };
@@ -36,9 +37,9 @@ export const listeningStats = {
       try {
         const saved = await api.getSetting(KEY);
         const entries = saved ? JSON.parse(saved) : [];
-        if (!Array.isArray(entries)) throw new Error("Invalid listening history");
+        if (!Array.isArray(entries)) throw new Error(t("Invalid listening history"));
         state = { entries: merge([...entries, ...state.entries]), loaded: true, error: null };
-      } catch { state = { ...state, loaded: false, error: "Could not load your listening history. Retry to keep recording." }; }
+      } catch { state = { ...state, loaded: false, error: t("Could not load your listening history. Retry to keep recording.") }; }
       finally { loading = null; publish(); }
     })();
     return loading;
@@ -60,7 +61,7 @@ export const listeningStats = {
       await api.setSetting(KEY, JSON.stringify(state.entries));
       dirty = revision !== savedRevision;
       if (state.error) { state = { ...state, error: null }; publish(); }
-    } catch { state = { ...state, error: "Listening history could not be saved. Your current session is still available." }; publish(); }
+    } catch { state = { ...state, error: t("Listening history could not be saved. Your current session is still available.") }; publish(); }
     finally { writing = false; if (dirty && revision !== savedRevision) void listeningStats.flush(); }
   }
 };

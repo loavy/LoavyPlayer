@@ -1,6 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useState, type CSSProperties } from "react";
 import type { PlaylistAppearance } from "../lib/playlistAppearance";
+import { t } from "../lib/i18n";
 
 export function playlistStyle(appearance: PlaylistAppearance): CSSProperties {
   const channels = [1, 3, 5].map((offset) => {
@@ -21,7 +22,7 @@ export function PlaylistArtwork({ appearance, fallback, className = "" }: {
   return <span className={`playlistArtwork ${className}`} style={playlistStyle(appearance)}>
     {path && !failed
       ? <img src={convertFileSrc(path)} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
-      : <span className="playlistGeneratedArt" aria-hidden="true"><i /><b>{initials || "LP"}</b><small>LOAVY / COLLECTION</small></span>}
+      : <span className="playlistGeneratedArt" aria-hidden="true"><i /><b>{initials || t("LP")}</b><small>{t("LOAVY / COLLECTION")}</small></span>}
   </span>;
 }
 

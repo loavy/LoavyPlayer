@@ -8,6 +8,7 @@ import { Cover } from "./Cover";
 import { useAudioSelector } from "../lib/useAudio";
 import { SongContextMenu } from "./SongContextMenu";
 import type { MenuPoint } from "./ContextMenu";
+import { t } from "../lib/i18n";
 
 const DEFAULT_ROW_HEIGHT = 62;
 const OVERSCAN = 8;
@@ -97,12 +98,12 @@ export function VirtualSongList({ tracks, playbackQueue = tracks, scrollParentRe
   }, [height, rowHeight, scrollTop, tracks]);
 
   return (
-    <div className={`tableSurface virtualTable${scrollParentRef ? " pageSongTable" : ""}${albumView ? " albumSongTable" : ""}${onMoveTrack || onRemoveTrack ? " hasManagement" : ""}`} role="table" aria-label="Songs" aria-colcount={4} aria-rowcount={tracks.length + 1}>
+    <div className={`tableSurface virtualTable${scrollParentRef ? " pageSongTable" : ""}${albumView ? " albumSongTable" : ""}${onMoveTrack || onRemoveTrack ? " hasManagement" : ""}`} role="table" aria-label={t("Songs")} aria-colcount={4} aria-rowcount={tracks.length + 1}>
       <div className="tableHeader songsGrid" role="row" aria-rowindex={1}>
-        <span role="columnheader"><span className="trackHeadingNumber" aria-hidden="true">#</span>Title</span>
-        <span role="columnheader">Artist</span>
-        <span role="columnheader">Album</span>
-        <span role="columnheader">Time</span>
+        <span role="columnheader"><span className="trackHeadingNumber" aria-hidden="true">#</span>{t("Title")}</span>
+        <span role="columnheader">{t("Artist")}</span>
+        <span role="columnheader">{t("Album")}</span>
+        <span role="columnheader">{t("Time")}</span>
       </div>
       <div className="virtualScroller" ref={scrollerRef} role="rowgroup">
         <div role="presentation" style={{ height: windowed.totalHeight, position: "relative" }}>
@@ -210,7 +211,7 @@ const SongRow = memo(function SongRow({
       }}
     >
       <span className="titleCell" role="cell">
-        <button className="rowPlay" onClick={(event) => { event.stopPropagation(); activate(); }} title={playing ? "Pause" : "Play"} aria-label={`${playing ? "Pause" : "Play"} ${displayTrackTitle(track)}`}>
+        <button className="rowPlay" onClick={(event) => { event.stopPropagation(); activate(); }} title={playing ? t("Pause") : t("Play")} aria-label={`${playing ? t("Pause") : t("Play")} ${displayTrackTitle(track)}`}>
           <span className="rowIndex" aria-hidden="true">{listIndex + 1}</span>
           <span className="rowPlayGlyph">{playing ? <Pause size={15} /> : current ? <AudioLines size={15} /> : <Play size={15} />}</span>
         </button>
@@ -223,14 +224,14 @@ const SongRow = memo(function SongRow({
       <span role="cell"><button className="metadataLink" title={artist} disabled={!track.artist || track.id <= 0} onClick={() => track.artist && openArtist(artist)}>{artist}</button></span>
       <span role="cell"><button className="metadataLink" title={album} disabled={!track.album || track.id <= 0} onClick={() => track.album && openAlbum(album)}>{album}</button></span>
       <span className="durationCell" role="cell">
-        {track.favorite && <Heart className="rowFavorite" size={14} fill="currentColor" aria-label="Favorite" />}
+        {track.favorite && <Heart className="rowFavorite" size={14} fill="currentColor" aria-label={t("Favorite")} />}
         <span className="trackDuration">{formatDuration(track.durationMs)}</span>
         {onMoveTrack && <span className="rowManageActions">
-          <button onClick={() => void onMoveTrack(track, listIndex, -1)} disabled={first} aria-label={`Move ${displayTrackTitle(track)} up`}><ArrowUp size={14} /></button>
-          <button onClick={() => void onMoveTrack(track, listIndex, 1)} disabled={last} aria-label={`Move ${displayTrackTitle(track)} down`}><ArrowDown size={14} /></button>
+          <button onClick={() => void onMoveTrack(track, listIndex, -1)} disabled={first} aria-label={t("Move {0} up", displayTrackTitle(track))}><ArrowUp size={14} /></button>
+          <button onClick={() => void onMoveTrack(track, listIndex, 1)} disabled={last} aria-label={t("Move {0} down", displayTrackTitle(track))}><ArrowDown size={14} /></button>
         </span>}
-        {onRemoveTrack && <button className="rowActionButton danger" onClick={() => void onRemoveTrack(track)} aria-label={`Remove ${displayTrackTitle(track)} from playlist`}><Trash2 size={15} /></button>}
-        <button className="rowMoreButton" onClick={(event) => openFromButton(event.currentTarget)} aria-label={`More actions for ${displayTrackTitle(track)}`}><MoreHorizontal size={17} /></button>
+        {onRemoveTrack && <button className="rowActionButton danger" onClick={() => void onRemoveTrack(track)} aria-label={t("Remove {0} from playlist", displayTrackTitle(track))}><Trash2 size={15} /></button>}
+        <button className="rowMoreButton" onClick={(event) => openFromButton(event.currentTarget)} aria-label={t("More actions for {0}", displayTrackTitle(track))}><MoreHorizontal size={17} /></button>
       </span>
     </div>
   );

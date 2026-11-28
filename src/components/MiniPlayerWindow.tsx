@@ -19,6 +19,7 @@ import type {
   MiniPlayerState
 } from "../lib/miniPlayerBridge";
 import "../mini-player.css";
+import { t } from "../lib/i18n";
 
 const MAIN_WINDOW_LABEL = "main";
 const MINI_PLAYER_READY_EVENT = "mini-player://ready";
@@ -75,7 +76,7 @@ export function MiniPlayerWindow() {
         unlisteners = listeners;
         await emitTo(MAIN_WINDOW_LABEL, MINI_PLAYER_READY_EVENT);
       } catch (error) {
-        if (!disposed) setMessage(`Could not connect to Loavy: ${errorMessage(error)}`);
+        if (!disposed) setMessage(t("Could not connect to Loavy: {0}", errorMessage(error)));
       }
     }
 
@@ -88,8 +89,8 @@ export function MiniPlayerWindow() {
   }, []);
 
   const current = player.current;
-  const title = current ? displayTrackTitle(current) : "Nothing playing";
-  const artist = current ? displayArtist(current.artist) : "Choose a song in Loavy";
+  const title = current ? displayTrackTitle(current) : t("Nothing playing");
+  const artist = current ? displayArtist(current.artist) : t("Choose a song in Loavy");
   const position = dragPosition ?? player.position;
   const progress = player.duration > 0 ? Math.min(100, (position / player.duration) * 100) : 0;
   const progressStyle = { "--mini-range-progress": `${progress}%` } as CSSProperties;
@@ -100,7 +101,7 @@ export function MiniPlayerWindow() {
     void emitTo(MAIN_WINDOW_LABEL, MINI_PLAYER_COMMAND_EVENT, command)
       .catch((error) => {
         if (command.type === "favorite") setFavoriteBusy(false);
-        setMessage(`Could not control playback: ${errorMessage(error)}`);
+        setMessage(t("Could not control playback: {0}", errorMessage(error)));
       });
   }
 
@@ -132,7 +133,7 @@ export function MiniPlayerWindow() {
       await invoke<void>("set_mini_player_always_on_top", { enabled: next });
       setAlwaysOnTop(next);
     } catch (error) {
-      setMessage(`Could not change always-on-top: ${errorMessage(error)}`);
+      setMessage(t("Could not change always-on-top: {0}", errorMessage(error)));
     } finally {
       setWindowBusy(false);
     }
@@ -145,16 +146,16 @@ export function MiniPlayerWindow() {
     try {
       await invoke<void>("show_full_player");
     } catch (error) {
-      setMessage(`Could not restore Loavy: ${errorMessage(error)}`);
+      setMessage(t("Could not restore Loavy: {0}", errorMessage(error)));
       setWindowBusy(false);
     }
   }
 
   return (
-    <main className="miniPlayerShell" aria-label="Loavy Mini Player">
+    <main className="miniPlayerShell" aria-label={t("Loavy Mini Player")}>
       <section className="miniPlayerTrack" aria-live="polite">
         <div className={artworkUrl ? "miniPlayerArtwork" : "miniPlayerArtwork placeholder"}>
-          {artworkUrl ? <img src={artworkUrl} alt={current?.album || "Album artwork"} decoding="async" /> : <Music2 size={30} aria-hidden="true" />}
+          {artworkUrl ? <img src={artworkUrl} alt={current?.album || t("Album artwork")} decoding="async" /> : <Music2 size={30} aria-hidden="true" />}
         </div>
 
         <div className="miniPlayerMetadata">
@@ -162,14 +163,14 @@ export function MiniPlayerWindow() {
           <span title={artist}>{artist}</span>
         </div>
 
-        <div className="miniPlayerWindowActions" role="group" aria-label="Mini Player options">
+        <div className="miniPlayerWindowActions" role="group" aria-label={t("Mini Player options")}>
           <button
             type="button"
             className={current?.favorite ? "miniIconButton favorite active" : "miniIconButton favorite"}
             onClick={toggleFavorite}
             disabled={!current || current.id <= 0 || favoriteBusy}
-            title={current?.favorite ? "Remove from Favorites" : "Add to Favorites"}
-            aria-label={current?.favorite ? "Remove from Favorites" : "Add to Favorites"}
+            title={current?.favorite ? t("Remove from Favorites") : t("Add to Favorites")}
+            aria-label={current?.favorite ? t("Remove from Favorites") : t("Add to Favorites")}
           >
             <Heart size={17} fill={current?.favorite ? "currentColor" : "none"} />
           </button>
@@ -178,8 +179,8 @@ export function MiniPlayerWindow() {
             className={alwaysOnTop ? "miniIconButton active" : "miniIconButton"}
             onClick={() => void toggleAlwaysOnTop()}
             disabled={windowBusy}
-            title={alwaysOnTop ? "Turn off always on top" : "Keep Mini Player on top"}
-            aria-label={alwaysOnTop ? "Turn off always on top" : "Keep Mini Player on top"}
+            title={alwaysOnTop ? t("Turn off always on top") : t("Keep Mini Player on top")}
+            aria-label={alwaysOnTop ? t("Turn off always on top") : t("Keep Mini Player on top")}
             aria-pressed={alwaysOnTop}
           >
             {alwaysOnTop ? <PinOff size={16} /> : <Pin size={16} />}
@@ -189,27 +190,27 @@ export function MiniPlayerWindow() {
             className="miniIconButton"
             onClick={() => void returnToLoavy()}
             disabled={windowBusy}
-            title="Return to full Loavy"
-            aria-label="Return to full Loavy"
+            title={t("Return to full Loavy")}
+            aria-label={t("Return to full Loavy")}
           >
             <Expand size={16} />
           </button>
         </div>
       </section>
 
-      <section className="miniPlayerControls" aria-label="Playback controls">
-        <button type="button" className="miniTransportButton" onClick={() => send({ type: "previous" })} disabled={controlsDisabled} title="Previous" aria-label="Previous song">
+      <section className="miniPlayerControls" aria-label={t("Playback controls")}>
+        <button type="button" className="miniTransportButton" onClick={() => send({ type: "previous" })} disabled={controlsDisabled} title={t("Previous")} aria-label={t("Previous song")}>
           <SkipBack size={22} fill="currentColor" />
         </button>
-        <button type="button" className="miniPlayButton" onClick={() => send({ type: "toggle" })} disabled={controlsDisabled} title={player.playing ? "Pause" : "Play"} aria-label={player.playing ? "Pause" : "Play"}>
+        <button type="button" className="miniPlayButton" onClick={() => send({ type: "toggle" })} disabled={controlsDisabled} title={player.playing ? t("Pause") : t("Play")} aria-label={player.playing ? t("Pause") : t("Play")}>
           {player.playing ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
         </button>
-        <button type="button" className="miniTransportButton" onClick={() => send({ type: "next" })} disabled={controlsDisabled} title="Next" aria-label="Next song">
+        <button type="button" className="miniTransportButton" onClick={() => send({ type: "next" })} disabled={controlsDisabled} title={t("Next")} aria-label={t("Next song")}>
           <SkipForward size={22} fill="currentColor" />
         </button>
       </section>
 
-      <section className="miniPlayerSeek" aria-label="Playback progress">
+      <section className="miniPlayerSeek" aria-label={t("Playback progress")}>
         <span>{formatMiniDuration(position)}</span>
         <input
           type="range"
@@ -221,8 +222,8 @@ export function MiniPlayerWindow() {
           onKeyUp={commitSeek}
           onBlur={commitSeek}
           disabled={controlsDisabled || player.duration <= 0}
-          aria-label="Song progress"
-          aria-valuetext={`${formatMiniDuration(position)} of ${formatMiniDuration(player.duration)}`}
+          aria-label={t("Song progress")}
+          aria-valuetext={t("{0} of {1}", formatMiniDuration(position), formatMiniDuration(player.duration))}
           style={progressStyle}
         />
         <span>{formatMiniDuration(player.duration)}</span>
@@ -230,7 +231,7 @@ export function MiniPlayerWindow() {
 
       {(message || player.playbackError || (!connected && !message)) && (
         <p className={message || player.playbackError ? "miniPlayerMessage error" : "miniPlayerMessage"} role={message || player.playbackError ? "alert" : "status"}>
-          {message || player.playbackError || "Connecting to Loavy…"}
+          {message || player.playbackError || t("Connecting to Loavy…")}
         </p>
       )}
     </main>

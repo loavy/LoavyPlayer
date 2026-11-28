@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useSyncExternalStore } from "react";
 import { audioEngine } from "./audioEngine";
+import { t } from "./i18n";
 
 export const SPOTIFY_REDIRECT = "http://127.0.0.1:43891/spotify/callback";
 export type SpotifyImage = { url: string };
@@ -26,8 +27,8 @@ let refreshTask: Promise<void> | null = null, lastPolled = 0;
 let sdk: SDKPlayer | null = null, sdkScriptPromise: Promise<void> | null = null;
 function update(patch: Partial<State>) { state = { ...state, ...patch }; listeners.forEach(listener => listener()); }
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
-function requireOnline() { if (state.offline) throw new Error("Turn off Offline mode in Settings to use Spotify."); if (!state.connected) throw new Error("Connect your Spotify account first."); }
-function requirePlayback() { requireOnline(); if (state.roomBlocked) throw new Error("Leave or stop your Jam before starting Spotify playback."); }
+function requireOnline() { if (state.offline) throw new Error(t("Turn off Offline mode in Settings to use Spotify.")); if (!state.connected) throw new Error(t("Connect your Spotify account first.")); }
+function requirePlayback() { requireOnline(); if (state.roomBlocked) throw new Error(t("Leave or stop your Jam before starting Spotify playback.")); }
 async function request<T>(path: string, method = "GET", body: unknown = null) { requireOnline(); return invoke<T>("spotify_request", { method, path, body }); }
 async function action(task: () => Promise<void>) {
   if (state.busy) return;
@@ -39,9 +40,9 @@ async function action(task: () => Promise<void>) {
 function query(params: Record<string, string | number>) { return new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)])).toString(); }
 function deviceQuery(usePlayingDevice = false) {
   const id = usePlayingDevice ? state.playback?.device?.id || state.selectedDevice : state.selectedDevice || state.playback?.device?.id;
-  if (!id) throw new Error("Choose a Spotify device first. Open Spotify and start a song if no devices appear.");
+  if (!id) throw new Error(t("Choose a Spotify device first. Open Spotify and start a song if no devices appear."));
   const device = state.devices.find(device => device.id === id);
-  if (device?.is_restricted) throw new Error("Spotify does not allow playback control on this device.");
+  if (device?.is_restricted) throw new Error(t("Spotify does not allow playback control on this device."));
   return `device_id=${encodeURIComponent(id)}`;
 }
 async function refresh(includeDevices = false) {
@@ -80,7 +81,7 @@ async function pauseForLocal() {
   update({ active: false });
   if (wasActive && state.playback?.is_playing) {
     try { await request("/me/player/pause?" + deviceQuery(true), "PUT"); if (revision === generation) update({ playback: state.playback ? { ...state.playback, is_playing: false } : null }); }
-    catch (error) { if (revision === generation) { const detail = `Spotify could not be paused: ${message(error)}`; update({ error: detail }); window.dispatchEvent(new CustomEvent("loavy:playback-error", { detail: { message: detail } })); } }
+    catch (error) { if (revision === generation) { const detail = t("Spotify could not be paused: {0}", message(error)); update({ error: detail }); window.dispatchEvent(new CustomEvent("loavy:playback-error", { detail: { message: detail } })); } }
   }
 }
 export const spotify = {
@@ -92,8 +93,8 @@ export const spotify = {
     catch { /* Older native hosts and browser previews keep the disconnected setup screen. */ }
   },
   async connect(clientId: string) {
-    if (state.offline) { update({ error: "Turn off Offline mode in Settings to connect Spotify." }); return; }
-    if (!/^[a-f\d]{32}$/i.test(clientId.trim())) { update({ error: "Enter the 32-character Spotify Client ID. You do not need a Client Secret." }); return; }
+    if (state.offline) { update({ error: t("Turn off Offline mode in Settings to connect Spotify.") }); return; }
+    if (!/^[a-f\d]{32}$/i.test(clientId.trim())) { update({ error: t("Enter the 32-character Spotify Client ID. You do not need a Client Secret.") }); return; }
     if (state.connecting || state.disconnecting) return;
     const revision = ++generation;
     update({ connecting: true, error: null });
@@ -154,7 +155,7 @@ export const spotify = {
   async play(track?: SpotifyTrack, playlist?: SpotifyPlaylist) {
     await action(async () => {
       requirePlayback();
-      if (track?.is_local || track?.is_playable === false) throw new Error("This song is not available for Spotify streaming on this account.");
+      if (track?.is_local || track?.is_playable === false) throw new Error(t("This song is not available for Spotify streaming on this account."));
       if (state.selectedDevice === state.sdkDeviceId && sdk) await sdk.activateElement();
       const target = deviceQuery(), revision = generation;
       let body: unknown = null;
@@ -171,7 +172,7 @@ export const spotify = {
   async skip(direction: "next" | "previous") { await action(async () => { requirePlayback(); await request(`/me/player/${direction}?` + deviceQuery(true), "POST"); await refresh(); }); },
   async seek(position: number) { await action(async () => { requirePlayback(); const ms = Math.max(0, Math.min(state.playback?.item?.duration_ms || 0, Math.round(position))); await request(`/me/player/seek?position_ms=${ms}&` + deviceQuery(true), "PUT"); update({ playback: state.playback ? { ...state.playback, progress_ms: ms } : null }); }); },
   async volume(percent: number) { await action(async () => { requirePlayback(); await request(`/me/player/volume?volume_percent=${Math.round(Math.max(0, Math.min(100, percent)))}&` + deviceQuery(true), "PUT"); await refresh(); }); },
-  async transfer() { await action(async () => { requirePlayback(); const id = state.selectedDevice; if (!id) throw new Error("Choose a Spotify device first."); await request("/me/player", "PUT", { device_ids: [id], play: false }); update({ active: true }); await refresh(true); }); },
+  async transfer() { await action(async () => { requirePlayback(); const id = state.selectedDevice; if (!id) throw new Error(t("Choose a Spotify device first.")); await request("/me/player", "PUT", { device_ids: [id], play: false }); update({ active: true }); await refresh(true); }); },
   async open(url = "https://open.spotify.com") { try { await invoke("spotify_open", { url }); } catch (error) { update({ error: message(error) }); } },
   async enableSDK() {
     if (state.sdkState === "loading") return;
@@ -179,7 +180,7 @@ export const spotify = {
     update({ sdkState: "loading", sdkMessage: null, error: null });
     try {
       requirePlayback();
-      if (!navigator.requestMediaKeySystemAccess) throw new Error("This desktop WebView cannot play Spotify's protected audio. Choose a Spotify Connect device below.");
+      if (!navigator.requestMediaKeySystemAccess) throw new Error(t("This desktop WebView cannot play Spotify's protected audio. Choose a Spotify Connect device below."));
       await navigator.requestMediaKeySystemAccess("com.widevine.alpha", [{ initDataTypes: ["cenc"], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }]);
       await loadSDK();
       if (revision !== generation) return;
@@ -187,12 +188,12 @@ export const spotify = {
       const player = new window.Spotify!.Player({ name: "Loavy Player", volume: .65, enableMediaSession: false, getOAuthToken: callback => { void invoke<string>("spotify_sdk_token").then(token => { if (revision === generation) callback(token); }).catch(error => { if (revision === generation) update({ sdkMessage: message(error), error: message(error) }); }); } });
       sdk = player;
       const ready = new Promise<string>((resolve, reject) => {
-        const timer = window.setTimeout(() => reject(new Error("Spotify could not initialize playback here. Use a Spotify Connect device instead.")), 15_000);
+        const timer = window.setTimeout(() => reject(new Error(t("Spotify could not initialize playback here. Use a Spotify Connect device instead."))), 15_000);
         player.addListener("ready", ({ device_id }: { device_id: string }) => { clearTimeout(timer); resolve(device_id); });
-        for (const event of ["initialization_error", "authentication_error", "account_error", "playback_error"]) player.addListener(event, ({ message: detail }: { message: string }) => { clearTimeout(timer); const error = new Error(event === "account_error" ? "Spotify playback requires a Premium subscription." : detail); reject(error); if (revision === generation) update({ sdkMessage: error.message, error: error.message }); });
-        player.addListener("not_ready", () => { if (revision === generation) update({ sdkState: "unavailable", sdkDeviceId: "", selectedDevice: state.selectedDevice === state.sdkDeviceId ? "" : state.selectedDevice, sdkMessage: "Loavy's Spotify device is offline. Reconnect it, or choose another device." }); });
+        for (const event of ["initialization_error", "authentication_error", "account_error", "playback_error"]) player.addListener(event, ({ message: detail }: { message: string }) => { clearTimeout(timer); const error = new Error(event === "account_error" ? t("Spotify playback requires a Premium subscription.") : detail); reject(error); if (revision === generation) update({ sdkMessage: error.message, error: error.message }); });
+        player.addListener("not_ready", () => { if (revision === generation) update({ sdkState: "unavailable", sdkDeviceId: "", selectedDevice: state.selectedDevice === state.sdkDeviceId ? "" : state.selectedDevice, sdkMessage: t("Loavy's Spotify device is offline. Reconnect it, or choose another device.") }); });
         player.addListener("player_state_changed", () => { if (revision === generation) void refresh(); });
-        void player.connect().then(connected => { if (!connected) { clearTimeout(timer); reject(new Error("Spotify could not connect this player. Choose another device.")); } }).catch(error => { clearTimeout(timer); reject(error); });
+        void player.connect().then(connected => { if (!connected) { clearTimeout(timer); reject(new Error(t("Spotify could not connect this player. Choose another device."))); } }).catch(error => { clearTimeout(timer); reject(error); });
       });
       const deviceId = await ready;
       if (revision !== generation) { player.disconnect(); return; }
@@ -201,7 +202,7 @@ export const spotify = {
     } catch (error) {
       if (revision !== generation) return;
       sdk?.disconnect(); sdk = null;
-      const detail = error instanceof DOMException && error.name === "NotSupportedError" ? "Spotify's protected playback is unavailable in this desktop WebView. You can still browse here and play on a Spotify Connect device." : message(error);
+      const detail = error instanceof DOMException && error.name === "NotSupportedError" ? t("Spotify's protected playback is unavailable in this desktop WebView. You can still browse here and play on a Spotify Connect device.") : message(error);
       update({ sdkState: "unavailable", sdkMessage: detail, sdkDeviceId: "" });
     }
   },
@@ -222,10 +223,10 @@ function loadSDK() {
   if (window.Spotify) return Promise.resolve();
   if (!sdkScriptPromise) sdkScriptPromise = new Promise<void>((resolve, reject) => {
     const script = document.createElement("script");
-    const timer = window.setTimeout(() => { script.remove(); sdkScriptPromise = null; reject(new Error("Spotify's player did not load. Check your connection and retry.")); }, 15_000);
+    const timer = window.setTimeout(() => { script.remove(); sdkScriptPromise = null; reject(new Error(t("Spotify's player did not load. Check your connection and retry."))); }, 15_000);
     window.onSpotifyWebPlaybackSDKReady = () => { clearTimeout(timer); resolve(); };
     script.src = "https://sdk.scdn.co/spotify-player.js"; script.async = true;
-    script.onerror = () => { clearTimeout(timer); script.remove(); sdkScriptPromise = null; reject(new Error("Could not load Spotify's player. Choose a Spotify Connect device or retry.")); };
+    script.onerror = () => { clearTimeout(timer); script.remove(); sdkScriptPromise = null; reject(new Error(t("Could not load Spotify's player. Choose a Spotify Connect device or retry."))); };
     document.head.append(script);
   });
   return sdkScriptPromise;

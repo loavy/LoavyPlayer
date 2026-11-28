@@ -18,7 +18,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## spotDL
 
-Loavy Player downloads the pinned spotDL 4.5.0 Windows executable from the project's GitHub release when Spotify-link support is first used.
+Loavy Player downloads the pinned spotDL 4.5.0 Windows executable from the project's GitHub release only if its own Spotify reader can't read a link (fallback).
 
 MIT License
 
@@ -34,7 +34,7 @@ Project: <https://github.com/spotDL/spotify-downloader>
 
 ## yt-dlp
 
-Loavy Player downloads the pinned official yt-dlp 2026.07.04 Windows executable on demand. yt-dlp is released under The Unlicense.
+Loavy Player downloads the official yt-dlp Windows executable on demand: the newest stable release, verified against the SHA2-256SUMS published with that release, or a pinned build when GitHub can't be reached. yt-dlp is released under The Unlicense.
 
 Project and license: <https://github.com/yt-dlp/yt-dlp>
 

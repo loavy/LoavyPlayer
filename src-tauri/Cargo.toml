@@ -1,6 +1,6 @@
 [package]
 name = "loavy-player"
-version = "12.6.0"
+version = "13.2.0"
 description = "A customizable local-first desktop music player."
 authors = ["Loavy Player Contributors"]
 edition = "2021"

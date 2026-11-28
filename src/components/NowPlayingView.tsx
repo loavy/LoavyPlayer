@@ -28,6 +28,7 @@ import { LyricsPanel } from "./LyricsPanel";
 import { QueuePanel } from "./QueuePanel";
 import { MusicVisualizer } from "./MusicVisualizer";
 import { SegmentedTabs } from "./SegmentedTabs";
+import { t } from "../lib/i18n";
 
 type Props = {
   onClose: () => void;
@@ -153,32 +154,32 @@ export function NowPlayingView({ onClose, onToggleFavorite, onOpenMenu }: Props)
       ref={viewRef}
       role="dialog"
       aria-modal={backgroundObscured ? undefined : true}
-      aria-label="Now playing"
+      aria-label={t("Now playing")}
     >
       {coverUrl && <div className="nowPlayingBackdrop" style={{ backgroundImage: `url("${coverUrl}")` }} />}
       <div className="nowPlayingTint" />
       <MusicVisualizer className="expandedVisualizer" />
 
-      <header className="nowPlayingHeader" aria-label="Now playing controls">
-        <button ref={closeRef} className="glassIconButton nowPlayingClose" onClick={onClose} title="Close now playing" aria-label="Close now playing">
+      <header className="nowPlayingHeader" aria-label={t("Now playing controls")}>
+        <button ref={closeRef} className="glassIconButton nowPlayingClose" onClick={onClose} title={t("Close now playing")} aria-label={t("Close now playing")}>
           <ChevronDown size={23} />
         </button>
-        <SegmentedTabs className="nowPlayingModeSwitch" id={tabsId} label="Now playing presentation" value={mode} onChange={selectMode} panelId={`${tabsId}-panel`} options={[{ value: "artwork", label: "Artwork", icon: <Image size={15} /> }, { value: "lyrics", label: "Lyrics", icon: <Quote size={15} /> }]} />
-        <button className="glassIconButton nowPlayingFullscreen" onClick={() => void toggleFullscreen()} title={fullscreen ? "Exit fullscreen" : "Enter fullscreen"} aria-label={fullscreen ? "Exit fullscreen" : "Enter fullscreen"}>
+        <SegmentedTabs className="nowPlayingModeSwitch" id={tabsId} label={t("Now playing presentation")} value={mode} onChange={selectMode} panelId={`${tabsId}-panel`} options={[{ value: "artwork", label: t("Artwork"), icon: <Image size={15} /> }, { value: "lyrics", label: t("Lyrics"), icon: <Quote size={15} /> }]} />
+        <button className="glassIconButton nowPlayingFullscreen" onClick={() => void toggleFullscreen()} title={fullscreen ? t("Exit fullscreen") : t("Enter fullscreen")} aria-label={fullscreen ? t("Exit fullscreen") : t("Enter fullscreen")}>
           {fullscreen ? <Minimize size={20} /> : <Expand size={20} />}
         </button>
       </header>
 
       {!audio.current ? (
-        <section className="nowPlayingEmpty" aria-label="Now playing status">
+        <section className="nowPlayingEmpty" aria-label={t("Now playing status")}>
           <span><Disc3 size={54} /></span>
-          <h2>Nothing playing</h2>
-          <p>Choose something from your library and it will appear here.</p>
-          <button className="primaryAction" onClick={onClose}>Browse your music</button>
+          <h2>{t("Nothing playing")}</h2>
+          <p>{t("Choose something from your library and it will appear here.")}</p>
+          <button className="primaryAction" onClick={onClose}>{t("Browse your music")}</button>
         </section>
       ) : (
         <section id={`${tabsId}-panel`} role="tabpanel" className={mode === "lyrics" ? "nowPlayingStage lyricsMode" : "nowPlayingStage artworkMode"} aria-labelledby={`${tabsId}-${mode}`}>
-          <section className="nowPlayingVisual" aria-label={mode === "artwork" ? "Album artwork" : undefined}>
+          <section className="nowPlayingVisual" aria-label={mode === "artwork" ? t("Album artwork") : undefined}>
             {mode === "artwork" ? (
               <div className="nowPlayingArtwork">
                 <Cover path={audio.current.coverPath} title={audio.current.album || undefined} size="lg" />
@@ -187,9 +188,9 @@ export function NowPlayingView({ onClose, onToggleFavorite, onOpenMenu }: Props)
             ) : <LyricsPanel track={audio.current} />}
           </section>
 
-          <section className="nowPlayingDetails" aria-label="Playback details">
+          <section className="nowPlayingDetails" aria-label={t("Playback details")}>
             {mode === "lyrics" && <div className="lyricsCompanionArtwork"><Cover path={audio.current.coverPath} title={audio.current.album || undefined} size="lg" /></div>}
-            <div className="playingStatus"><span /> {audio.playing ? "Playing now" : "Paused"}</div>
+            <div className="playingStatus"><span /> {audio.playing ? t("Playing now") : t("Paused")}</div>
             <div className="heroTitleRow">
               <div className="heroTitleCopy">
                 <h2 id="now-playing-track-title" className={`heroTrackTitle ${titleLengthClass(trackTitle)}`} title={trackTitle}>{trackTitle}</h2>
@@ -200,8 +201,8 @@ export function NowPlayingView({ onClose, onToggleFavorite, onOpenMenu }: Props)
               <button
                 className={favorite ? "heroFavorite active" : "heroFavorite"}
                 onClick={onToggleFavorite}
-                title={favorite ? "Remove from favorites" : "Add to favorites"}
-                aria-label={favorite ? "Remove from favorites" : "Add to favorites"}
+                title={favorite ? t("Remove from favorites") : t("Add to favorites")}
+                aria-label={favorite ? t("Remove from favorites") : t("Add to favorites")}
                 disabled={audio.current.id <= 0}
               >
                 <Heart size={22} fill={favorite ? "currentColor" : "none"} />
@@ -216,7 +217,7 @@ export function NowPlayingView({ onClose, onToggleFavorite, onOpenMenu }: Props)
 
             <div className="heroProgress">
               <input
-                aria-label="Song progress"
+                aria-label={t("Song progress")}
                 type="range"
                 min={0}
                 max={Math.max(audio.duration, 1)}
@@ -227,25 +228,25 @@ export function NowPlayingView({ onClose, onToggleFavorite, onOpenMenu }: Props)
                 onBlur={() => { audioEngine.commitSeek(); }}
                 style={progressStyle}
                 disabled={audio.localControlBlocked}
-                aria-valuetext={`${formatDuration(audio.position)} of ${formatDuration(audio.duration)}`}
+                aria-valuetext={t("{0} of {1}", formatDuration(audio.position), formatDuration(audio.duration))}
               />
               <div><span>{formatDuration(audio.position)}</span><span>{formatDuration(audio.duration)}</span></div>
             </div>
 
-            <div className="heroControls" role="group" aria-label="Playback controls">
-              <button className={audio.shuffle ? "heroControl active" : "heroControl"} onClick={() => audioEngine.setShuffle(!audio.shuffle)} title="Shuffle" aria-label="Toggle shuffle" aria-pressed={audio.shuffle} disabled={audio.localControlBlocked}>
+            <div className="heroControls" role="group" aria-label={t("Playback controls")}>
+              <button className={audio.shuffle ? "heroControl active" : "heroControl"} onClick={() => audioEngine.setShuffle(!audio.shuffle)} title={t("Shuffle")} aria-label={t("Toggle shuffle")} aria-pressed={audio.shuffle} disabled={audio.localControlBlocked}>
                 <Shuffle size={21} />
               </button>
-              <button className="heroControl" onClick={() => void audioEngine.previous()} title="Previous" aria-label="Previous song" disabled={audio.localControlBlocked}><SkipBack size={29} /></button>
-              <button className="heroPlayButton" onClick={() => void audioEngine.toggle()} title={audio.playing ? "Pause" : "Play"} aria-label={audio.playing ? "Pause" : "Play"} disabled={audio.localControlBlocked}>
+              <button className="heroControl" onClick={() => void audioEngine.previous()} title={t("Previous")} aria-label={t("Previous song")} disabled={audio.localControlBlocked}><SkipBack size={29} /></button>
+              <button className="heroPlayButton" onClick={() => void audioEngine.toggle()} title={audio.playing ? t("Pause") : t("Play")} aria-label={audio.playing ? t("Pause") : t("Play")} disabled={audio.localControlBlocked}>
                 {audio.playing ? <Pause size={34} /> : <Play size={34} fill="currentColor" />}
               </button>
-              <button className="heroControl" onClick={() => void audioEngine.next()} title="Next" aria-label="Next song" disabled={audio.localControlBlocked}><SkipForward size={29} /></button>
+              <button className="heroControl" onClick={() => void audioEngine.next()} title={t("Next")} aria-label={t("Next song")} disabled={audio.localControlBlocked}><SkipForward size={29} /></button>
               <button
                 className={audio.repeat !== "off" ? "heroControl active" : "heroControl"}
                 onClick={() => audioEngine.setRepeat(audio.repeat === "off" ? "all" : audio.repeat === "all" ? "one" : "off")}
-                title="Repeat"
-                aria-label={`Repeat ${audio.repeat}`}
+                title={t("Repeat")}
+                aria-label={t("Repeat {0}", audio.repeat)}
                 aria-pressed={audio.repeat !== "off"}
                 disabled={audio.localControlBlocked}
               >
@@ -254,12 +255,12 @@ export function NowPlayingView({ onClose, onToggleFavorite, onOpenMenu }: Props)
             </div>
 
             <div className="heroSecondaryControls">
-              <button className="glassTextButton" onClick={() => setShowQueue(true)}><ListMusic size={17} /> Queue {audio.upNext.length ? <span>{audio.upNext.length}</span> : null}</button>
-              {onOpenMenu && <button className="glassTextButton" onClick={(event) => onOpenMenu(event.currentTarget)}><MoreHorizontal size={18} /> More</button>}
+              <button className="glassTextButton" onClick={() => setShowQueue(true)}><ListMusic size={17} /> {t("Queue")} {audio.upNext.length ? <span>{audio.upNext.length}</span> : null}</button>
+              {onOpenMenu && <button className="glassTextButton" onClick={(event) => onOpenMenu(event.currentTarget)}><MoreHorizontal size={18} /> {t("More")}</button>}
               <label className="heroVolume">
                 <Volume2 size={18} />
-                <span className="srOnly">Volume</span>
-                <input aria-label="Volume" aria-valuetext={`${Math.round(audio.volume * 100)}%`} type="range" min={0} max={1} step={0.01} value={audio.volume} onChange={(event) => audioEngine.setVolume(Number(event.target.value))} style={volumeStyle} />
+                <span className="srOnly">{t("Volume")}</span>
+                <input aria-label={t("Volume")} aria-valuetext={`${Math.round(audio.volume * 100)}%`} type="range" min={0} max={1} step={0.01} value={audio.volume} onChange={(event) => audioEngine.setVolume(Number(event.target.value))} style={volumeStyle} />
               </label>
             </div>
           </section>

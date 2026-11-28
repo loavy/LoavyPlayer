@@ -66,26 +66,26 @@ impl JsRuntime {
 }
 
 #[derive(Debug)]
-struct StagedFile {
-    source: PathBuf,
-    rendered_target: String,
+pub(super) struct StagedFile {
+    pub source: PathBuf,
+    pub rendered_target: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum FinalizedFile {
+pub(super) enum FinalizedFile {
     Moved(PathBuf),
     AlreadyExists(PathBuf),
 }
 
 #[derive(Debug)]
-struct StagingDirectory {
-    path: PathBuf,
+pub(super) struct StagingDirectory {
+    pub path: PathBuf,
     canonical_destination: PathBuf,
     active: bool,
 }
 
 impl StagingDirectory {
-    async fn create(destination: &Path) -> Result<Self> {
+    pub(super) async fn create(destination: &Path) -> Result<Self> {
         let canonical_destination = tokio::fs::canonicalize(destination)
             .await
             .context("Could not validate the download destination.")?;
@@ -133,7 +133,7 @@ impl StagingDirectory {
         bail!("Could not allocate a unique direct-download staging folder.")
     }
 
-    async fn cleanup(&mut self) -> Result<()> {
+    pub(super) async fn cleanup(&mut self) -> Result<()> {
         if self.active {
             tokio::fs::remove_dir_all(&self.path)
                 .await
@@ -165,16 +165,33 @@ fn new_record_prefix() -> String {
     format!("LOAVY_FILE_{:016x}|", hasher.finish())
 }
 
-fn parse_file_record(line: &str, record_prefix: &str) -> Option<(PathBuf, String)> {
+/// Parses `prefix + filepath|id|duration|thumbnail|rendered target`.
+fn parse_file_record(line: &str, record_prefix: &str) -> Option<FileRecord> {
     let payload = line.strip_prefix(record_prefix)?;
-    let (source, rendered_target) = payload.split_once('|')?;
-    if source.trim().is_empty() {
+    let mut fields = payload.splitn(5, '|');
+    let source = fields.next()?.trim();
+    let id = fields.next()?.trim();
+    let duration = fields.next()?.trim();
+    let thumbnail = fields.next()?.trim();
+    let rendered_target = fields.next()?;
+    if source.is_empty() {
         return None;
     }
-    Some((PathBuf::from(source.trim()), rendered_target.to_string()))
+    let known = |value: &str| !value.is_empty() && !value.eq_ignore_ascii_case("NA");
+    Some(FileRecord {
+        path: PathBuf::from(source),
+        id: if known(id) {
+            id.to_string()
+        } else {
+            String::new()
+        },
+        duration: duration.parse().ok(),
+        thumbnail: known(thumbnail).then(|| thumbnail.to_string()),
+        rendered_target: rendered_target.to_string(),
+    })
 }
 
-fn safe_relative_target(rendered: &str, format: DownloadFormat) -> Result<PathBuf> {
+pub(super) fn safe_relative_target(rendered: &str, format: DownloadFormat) -> Result<PathBuf> {
     if rendered.len() > MAX_RENDERED_TARGET_BYTES {
         bail!("The resolved filename is unexpectedly long.");
     }
@@ -203,7 +220,7 @@ fn safe_relative_target(rendered: &str, format: DownloadFormat) -> Result<PathBu
     Ok(relative)
 }
 
-fn sanitize_target_component(raw: &str, max_bytes: usize) -> String {
+pub(super) fn sanitize_target_component(raw: &str, max_bytes: usize) -> String {
     let mut sanitized = raw
         .chars()
         .map(|character| {
@@ -305,7 +322,7 @@ async fn create_safe_target_parent(
     Ok(current)
 }
 
-async fn finalize_staged_file(
+pub(super) async fn finalize_staged_file(
     staging: &StagingDirectory,
     staged_file: StagedFile,
     format: DownloadFormat,
@@ -377,6 +394,377 @@ pub(super) async fn status(app_data_dir: &Path) -> DirectToolStatus {
     DirectToolStatus { yt_dlp, js_runtime }
 }
 
+/// Everything needed to run yt-dlp, prepared once per download.
+#[derive(Debug, Clone)]
+pub(super) struct YtDlpTools {
+    pub executable: PathBuf,
+    pub ffmpeg: PathBuf,
+    pub js_runtime: Option<JsRuntime>,
+    pub cache_dir: PathBuf,
+    pub cookies_from_browser: Option<String>,
+}
+
+pub(super) async fn prepare_tools<F>(
+    app_data_dir: &Path,
+    cancel: &AtomicBool,
+    report_progress: &mut F,
+    source: DownloadSource,
+    require_js_runtime: bool,
+    cookies_from_browser: Option<&str>,
+) -> Result<YtDlpTools>
+where
+    F: FnMut(DownloadProgress),
+{
+    let executable =
+        ensure_yt_dlp(app_data_dir, cancel, report_progress, UpdatePolicy::Auto).await?;
+    let ffmpeg =
+        super::spotify::ensure_audio_processor(app_data_dir, cancel, source, report_progress)
+            .await?;
+    let js_runtime = if require_js_runtime {
+        Some(ensure_js_runtime(app_data_dir, cancel, report_progress, true).await?)
+    } else {
+        detect_js_runtime(app_data_dir).await
+    };
+    if cancel.load(Ordering::SeqCst) {
+        bail!("Download cancelled.");
+    }
+    let cache_dir = app_data_dir.join("tools").join("yt-dlp-cache");
+    tokio::fs::create_dir_all(&cache_dir)
+        .await
+        .context("Could not create the yt-dlp cache folder.")?;
+    Ok(YtDlpTools {
+        executable,
+        ffmpeg,
+        js_runtime,
+        cache_dir,
+        cookies_from_browser: cookies_from_browser.map(str::to_string),
+    })
+}
+
+impl YtDlpTools {
+    /// Shared arguments for every yt-dlp run (downloads and searches).
+    fn base_command(&self, use_cookies: bool) -> Command {
+        let mut command = Command::new(&self.executable);
+        hide_console_window(&mut command);
+        command
+            .kill_on_drop(true)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            // yt-dlp is a Python program: without these, Windows pipes use the
+            // ANSI code page and titles with accents arrive as invalid UTF-8.
+            .env("PYTHONUTF8", "1")
+            .env("PYTHONIOENCODING", "utf-8")
+            .args(["--ignore-config", "--no-colors", "--encoding", "utf-8"])
+            .arg("--cache-dir")
+            .arg(&self.cache_dir);
+        if let Some(runtime) = &self.js_runtime {
+            command.arg("--js-runtimes").arg(runtime.yt_dlp_argument());
+        }
+        if use_cookies {
+            if let Some(browser) = &self.cookies_from_browser {
+                command.arg("--cookies-from-browser").arg(browser);
+            }
+        }
+        command
+    }
+}
+
+/// How yt-dlp should talk to YouTube for one attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ClientStrategy {
+    /// yt-dlp's own defaults (best in most cases).
+    Default,
+    /// Other YouTube player clients, slower requests and more retries. Used
+    /// after a 403, a bot check, or a missing format.
+    Alternate,
+}
+
+pub(super) struct YtDlpJob<'a> {
+    pub url: &'a str,
+    pub mode: DownloadMode,
+    pub format: DownloadFormat,
+    /// yt-dlp output template for the final name (rendered by yt-dlp).
+    pub target_template: &'a str,
+    pub strategy: ClientStrategy,
+    pub use_cookies: bool,
+    pub source: DownloadSource,
+}
+
+/// A converted file waiting in the staging folder, as reported by yt-dlp.
+#[derive(Debug, Clone)]
+pub(super) struct FileRecord {
+    pub path: PathBuf,
+    pub id: String,
+    pub duration: Option<f64>,
+    pub thumbnail: Option<String>,
+    pub rendered_target: String,
+}
+
+pub(super) struct JobOutcome {
+    pub success: bool,
+    pub exit_code: Option<i32>,
+    pub stderr: String,
+    pub records: Vec<FileRecord>,
+}
+
+/// Runs one yt-dlp download into `staging`. Files stay in the staging folder;
+/// the caller decides their final names and moves them.
+pub(super) async fn run_job<F>(
+    tools: &YtDlpTools,
+    staging: &StagingDirectory,
+    job: YtDlpJob<'_>,
+    cancel: &AtomicBool,
+    report_progress: &mut F,
+) -> Result<JobOutcome>
+where
+    F: FnMut(DownloadProgress),
+{
+    let source_format = match job.format {
+        DownloadFormat::M4a => "bestaudio[ext=m4a]/bestaudio/best",
+        DownloadFormat::Mp3 | DownloadFormat::Opus | DownloadFormat::Flac => "bestaudio/best",
+    };
+    let record_prefix = new_record_prefix();
+    let file_record_template = format!(
+        "after_move:{record_prefix}%(filepath)s|%(id)s|%(duration)s|%(thumbnail)s|{}",
+        job.target_template
+    );
+    let mut command = tools.base_command(job.use_cookies);
+    command
+        .current_dir(&staging.path)
+        .args([
+            "--newline",
+            "--progress",
+            "--progress-delta",
+            "0.25",
+            "--windows-filenames",
+            "--trim-filenames",
+            "180",
+            "--continue",
+            "--no-overwrites",
+            "--retries",
+            "10",
+            "--fragment-retries",
+            "10",
+            "--file-access-retries",
+            "5",
+            "--retry-sleep",
+            "http:exp=1:20",
+            "--retry-sleep",
+            "fragment:exp=1:20",
+            "--socket-timeout",
+            "30",
+            "--format",
+        ])
+        .arg(source_format)
+        .args([
+            "--extract-audio",
+            "--embed-metadata",
+            "--audio-format",
+            job.format.as_str(),
+            "--audio-quality",
+            "0",
+            "--progress-template",
+            "download:LOAVY_PROGRESS|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s|%(progress._percent_str)s|%(info.playlist_index)s|%(info.n_entries)s|%(info.title)s",
+            "--progress-template",
+            "postprocess:LOAVY_PHASE|processing|%(info.playlist_index)s|%(info.n_entries)s|%(info.title)s",
+            "--print",
+            "before_dl:LOAVY_PHASE|reading|%(playlist_index)s|%(n_entries)s|%(title)s",
+            "--print",
+            "post_process:LOAVY_PHASE|embedding|%(playlist_index)s|%(n_entries)s|%(title)s",
+            "--print",
+        ])
+        .arg(&file_record_template)
+        .arg("--ffmpeg-location")
+        .arg(&tools.ffmpeg)
+        .args(["--output", STAGING_OUTPUT_TEMPLATE]);
+
+    if job.strategy == ClientStrategy::Alternate {
+        command.args([
+            "--extractor-args",
+            "youtube:player_client=tv,web_safari,mweb",
+            "--extractor-retries",
+            "5",
+            "--sleep-requests",
+            "1",
+        ]);
+    } else {
+        command.args(["--extractor-retries", "3"]);
+    }
+
+    match job.mode {
+        DownloadMode::Single => {
+            command.arg("--no-playlist");
+        }
+        DownloadMode::Album | DownloadMode::Playlist => {
+            command.args(["--yes-playlist", "--no-abort-on-error"]);
+        }
+    }
+    command.arg(job.url);
+
+    let mut child = command.spawn().context("Could not start yt-dlp.")?;
+    let stdout = child
+        .stdout
+        .take()
+        .context("Could not read yt-dlp output.")?;
+    let mut stdout_reader = BufReader::new(stdout);
+    let mut line_buffer = Vec::with_capacity(1024);
+    let stderr = child
+        .stderr
+        .take()
+        .context("Could not read yt-dlp errors.")?;
+    let stderr_task = tokio::spawn(read_bounded(stderr, MAX_STDERR_BYTES));
+
+    let mut records = Vec::new();
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            terminate_child(&mut child).await;
+            let _ = stderr_task.await;
+            bail!("Download cancelled.");
+        }
+
+        tokio::select! {
+            read = stdout_reader.read_until(b'\n', &mut line_buffer) => {
+                let read = read.context("Could not read yt-dlp progress.")?;
+                // Decode leniently: one odd byte must never abort a download.
+                let line = (read > 0).then(|| {
+                    String::from_utf8_lossy(&line_buffer)
+                        .trim_end_matches(['\r', '\n'])
+                        .to_string()
+                });
+                line_buffer.clear();
+                match line {
+                    Some(line) => {
+                        if let Some(mut progress) = parse_progress_line(&line) {
+                            progress.source = job.source;
+                            report_progress(progress);
+                        } else if let Some(mut progress) = parse_phase_line(&line) {
+                            progress.source = job.source;
+                            report_progress(progress);
+                        } else if let Some(mut record) = parse_file_record(&line, &record_prefix) {
+                            if !record.path.is_absolute() {
+                                record.path = staging.path.join(&record.path);
+                            }
+                            records.push(record);
+                        }
+                    }
+                    None => break,
+                }
+            }
+            _ = tokio::time::sleep(Duration::from_millis(150)) => {}
+        }
+    }
+
+    let status = loop {
+        if cancel.load(Ordering::SeqCst) {
+            terminate_child(&mut child).await;
+            let _ = stderr_task.await;
+            bail!("Download cancelled.");
+        }
+        tokio::select! {
+            status = child.wait() => break status.context("Could not finish yt-dlp.")?,
+            _ = tokio::time::sleep(Duration::from_millis(150)) => {}
+        }
+    };
+    let stderr = stderr_task.await.unwrap_or_default();
+    Ok(JobOutcome {
+        success: status.success(),
+        exit_code: status.code(),
+        stderr,
+        records,
+    })
+}
+
+/// Why an attempt failed, as far as retrying is concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RetryReason {
+    /// Temporary network problem: try the same thing again.
+    Network,
+    /// YouTube changed something: a newer yt-dlp or other clients may help.
+    Stale,
+    /// YouTube asked to confirm this isn't a bot.
+    BotCheck,
+    /// Reading browser cookies failed (locked or encrypted database).
+    Cookies,
+}
+
+pub(super) fn retry_reason(stderr: &str) -> Option<RetryReason> {
+    let lower = stderr.to_ascii_lowercase();
+    let has = |markers: &[&str]| markers.iter().any(|marker| lower.contains(marker));
+    if has(&[
+        "cookie database",
+        "cookies from",
+        "failed to decrypt",
+        "could not find firefox",
+        "could not find chrome",
+        "browser cookies",
+    ]) {
+        return Some(RetryReason::Cookies);
+    }
+    if has(&["not a bot", "confirm you're not", "confirm you’re not"]) {
+        return Some(RetryReason::BotCheck);
+    }
+    if has(&[
+        "http error 403",
+        "403: forbidden",
+        "requested format is not available",
+        "unable to extract",
+        "signature extraction failed",
+        "n challenge",
+        "challenge solving failed",
+        "only images are available",
+        "please update",
+        "nsig extraction failed",
+        "player response",
+        "unsupported youtube response",
+        "po token",
+        "sabr",
+    ]) {
+        return Some(RetryReason::Stale);
+    }
+    if has(&[
+        "timed out",
+        "temporary failure",
+        "connection reset",
+        "connection aborted",
+        "network is unreachable",
+        "remote end closed",
+        "http error 429",
+        "http error 500",
+        "http error 502",
+        "http error 503",
+        "http error 504",
+        "incomplete read",
+        "getaddrinfo failed",
+    ]) {
+        return Some(RetryReason::Network);
+    }
+    None
+}
+
+/// Adds artwork to a file that has none. YouTube videos use their (always
+/// JPEG) thumbnails; other sites use the thumbnail yt-dlp reported.
+async fn add_missing_cover(record: &FileRecord, client: Option<&reqwest::Client>) {
+    let Some(client) = client else { return };
+    let mut urls = super::tagging::youtube_thumbnail_urls(&record.id);
+    if let Some(thumbnail) = &record.thumbnail {
+        if thumbnail.starts_with("https://") {
+            urls.push(super::tagging::upscale_music_artwork(thumbnail));
+        }
+    }
+    if urls.is_empty() {
+        return;
+    }
+    let Some(cover) = super::tagging::fetch_first_image(client, &urls).await else {
+        return;
+    };
+    let tags = super::tagging::TrackTags {
+        cover: Some(cover),
+        ..Default::default()
+    };
+    let _ = super::tagging::write_tags_async(record.path.clone(), tags, false).await;
+}
+
 pub(super) async fn download<F>(
     url: reqwest::Url,
     destination: &Path,
@@ -392,267 +780,424 @@ where
         mode,
         format,
         naming,
+        cookies_from_browser,
     } = options;
-    let executable = ensure_yt_dlp(app_data_dir, cancel, report_progress, true).await?;
-    let ffmpeg = super::spotify::ensure_audio_processor(
+    let youtube = is_youtube_url(&url);
+    let mut tools = prepare_tools(
         app_data_dir,
         cancel,
-        DownloadSource::Web,
         report_progress,
+        DownloadSource::Web,
+        youtube,
+        cookies_from_browser,
     )
     .await?;
-    let js_runtime = if is_youtube_url(&url) {
-        Some(ensure_js_runtime(app_data_dir, cancel, report_progress, true).await?)
-    } else {
-        detect_js_runtime(app_data_dir).await
-    };
-    if cancel.load(Ordering::SeqCst) {
-        bail!("Download cancelled.");
-    }
-    let cache_dir = app_data_dir.join("tools").join("yt-dlp-cache");
-    tokio::fs::create_dir_all(&cache_dir)
-        .await
-        .context("Could not create the yt-dlp cache folder.")?;
-    let mut staging = StagingDirectory::create(destination).await?;
-
-    report_progress(DownloadProgress {
-        phase: "reading".to_string(),
-        percent: None,
-        bytes_written: 0,
-        total_bytes: None,
-        title: match mode {
-            DownloadMode::Single => "Reading song information".to_string(),
-            DownloadMode::Album => "Reading album information".to_string(),
-            DownloadMode::Playlist => "Reading playlist information".to_string(),
-        },
-        item_index: None,
-        item_count: None,
-        source: DownloadSource::Web,
-    });
-
-    let source_format = match format {
-        DownloadFormat::M4a => "bestaudio[ext=m4a]/bestaudio/best",
-        DownloadFormat::Mp3 | DownloadFormat::Opus | DownloadFormat::Flac => "bestaudio/best",
-    };
-    let record_prefix = new_record_prefix();
     let rendered_target_template = naming.yt_dlp_target(mode);
-    let file_record_template =
-        format!("after_move:{record_prefix}%(filepath)s|{rendered_target_template}");
-    let mut command = Command::new(&executable);
-    hide_console_window(&mut command);
-    command
-        .current_dir(&staging.path)
-        .kill_on_drop(true)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .args([
-            "--ignore-config",
-            "--newline",
-            "--progress",
-            "--progress-delta",
-            "0.25",
-            "--no-colors",
-            "--windows-filenames",
-            "--trim-filenames",
-            "180",
-            "--continue",
-            "--no-overwrites",
-            "--format",
-        ])
-        .arg(source_format)
-        .args([
-            "--extract-audio",
-            "--embed-metadata",
-            "--audio-format",
-            format.as_str(),
-            "--audio-quality",
-            "0",
-            "--progress-template",
-            "download:LOAVY_PROGRESS|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s|%(progress._percent_str)s|%(info.playlist_index)s|%(info.n_entries)s|%(info.title)s",
-        ])
-        .args([
-            "--progress-template",
-            "postprocess:LOAVY_PHASE|processing|%(info.playlist_index)s|%(info.n_entries)s|%(info.title)s",
-            "--print",
-            "before_dl:LOAVY_PHASE|reading|%(info.playlist_index)s|%(info.n_entries)s|%(info.title)s",
-            "--print",
-            "post_process:LOAVY_PHASE|embedding|%(info.playlist_index)s|%(info.n_entries)s|%(info.title)s",
-            "--print",
-        ])
-        .arg(&file_record_template)
-        .arg("--ffmpeg-location")
-        .arg(&ffmpeg)
-        .arg("--cache-dir")
-        .arg(&cache_dir)
-        .args(["--output", STAGING_OUTPUT_TEMPLATE]);
+    let image_client = super::tagging::http_client();
 
-    if let Some(runtime) = &js_runtime {
-        command.arg("--js-runtimes").arg(runtime.yt_dlp_argument());
-    }
-
-    match mode {
-        DownloadMode::Single => {
-            command.arg("--no-playlist");
-        }
-        DownloadMode::Album | DownloadMode::Playlist => {
-            command.args(["--yes-playlist", "--no-abort-on-error"]);
-        }
-    }
-    command.arg(url.as_str());
-
-    let mut child = command.spawn().context("Could not start yt-dlp.")?;
-    let stdout = child
-        .stdout
-        .take()
-        .context("Could not read yt-dlp output.")?;
-    let mut stdout_lines = BufReader::new(stdout).lines();
-    let stderr = child
-        .stderr
-        .take()
-        .context("Could not read yt-dlp errors.")?;
-    let stderr_task = tokio::spawn(read_bounded(stderr, MAX_STDERR_BYTES));
-
-    let mut staged_files = Vec::new();
+    let mut strategy = ClientStrategy::Default;
+    let mut use_cookies = youtube && tools.cookies_from_browser.is_some();
+    let mut updated = false;
+    let mut notes: Vec<String> = Vec::new();
+    let mut attempt = 0_u32;
     loop {
         if cancel.load(Ordering::SeqCst) {
-            terminate_child(&mut child).await;
-            let _ = stderr_task.await;
-            let _ = staging.cleanup().await;
-            bail!("Download cancelled.");
-        }
-
-        tokio::select! {
-            line = stdout_lines.next_line() => {
-                match line.context("Could not read yt-dlp progress.")? {
-                    Some(line) => {
-                        if let Some(progress) = parse_progress_line(&line) {
-                            report_progress(progress);
-                        } else if let Some(progress) = parse_phase_line(&line) {
-                            report_progress(progress);
-                        } else if let Some((path, rendered_target)) =
-                            parse_file_record(&line, &record_prefix)
-                        {
-                            let source = if path.is_absolute() {
-                                path
-                            } else {
-                                staging.path.join(path)
-                            };
-                            staged_files.push(StagedFile {
-                                source,
-                                rendered_target,
-                            });
-                        }
-                    }
-                    None => break,
-                }
-            }
-            _ = tokio::time::sleep(Duration::from_millis(150)) => {}
-        }
-    }
-
-    let status = loop {
-        if cancel.load(Ordering::SeqCst) {
-            terminate_child(&mut child).await;
-            let _ = stderr_task.await;
-            let _ = staging.cleanup().await;
-            bail!("Download cancelled.");
-        }
-        tokio::select! {
-            status = child.wait() => break status.context("Could not finish yt-dlp.")?,
-            _ = tokio::time::sleep(Duration::from_millis(150)) => {}
-        }
-    };
-    let stderr_output = stderr_task.await.unwrap_or_default();
-
-    let mut warnings = parse_yt_dlp_errors(&stderr_output);
-    if !status.success() && warnings.is_empty() {
-        warnings.push(useful_error(
-            &stderr_output,
-            "One or more playlist items could not be downloaded.",
-        ));
-    }
-
-    let mut files = Vec::with_capacity(staged_files.len());
-    let mut had_existing_collision = false;
-    for staged_file in staged_files {
-        if cancel.load(Ordering::SeqCst) {
-            let _ = staging.cleanup().await;
             bail!("Download cancelled.");
         }
         report_progress(DownloadProgress {
-            phase: "saving".to_string(),
+            phase: "reading".to_string(),
             percent: None,
             bytes_written: 0,
             total_bytes: None,
-            title: staged_file
-                .source
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("Saving audio")
-                .to_string(),
+            title: if attempt > 0 {
+                format!("Trying again (attempt {} of 4)", attempt + 1)
+            } else {
+                match mode {
+                    DownloadMode::Single => "Reading song information".to_string(),
+                    DownloadMode::Album => "Reading album information".to_string(),
+                    DownloadMode::Playlist => "Reading playlist information".to_string(),
+                }
+            },
             item_index: None,
             item_count: None,
             source: DownloadSource::Web,
         });
-        match finalize_staged_file(&staging, staged_file, format).await {
-            Ok(FinalizedFile::Moved(path)) => files.push(path),
-            Ok(FinalizedFile::AlreadyExists(path)) => {
-                had_existing_collision = true;
-                warnings.push(format!(
-                    "Skipped {} because a file with that name already exists.",
-                    path.file_name()
-                        .and_then(|name| name.to_str())
-                        .unwrap_or("a downloaded track")
-                ));
+
+        let mut staging = StagingDirectory::create(destination).await?;
+        let outcome = match run_job(
+            &tools,
+            &staging,
+            YtDlpJob {
+                url: url.as_str(),
+                mode,
+                format,
+                target_template: &rendered_target_template,
+                strategy,
+                use_cookies,
+                source: DownloadSource::Web,
+            },
+            cancel,
+            report_progress,
+        )
+        .await
+        {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                let _ = staging.cleanup().await;
+                return Err(error);
             }
-            Err(error) => warnings.push(format!("Could not save a downloaded track: {error:#}")),
-        }
-    }
-    if let Err(error) = staging.cleanup().await {
-        warnings.push(error.to_string());
-    }
-
-    files.sort();
-    files.dedup();
-    if files.is_empty() && !had_existing_collision {
-        let detail = if status.success() {
-            warnings.first().cloned().unwrap_or_else(|| {
-                useful_error(&stderr_output, "yt-dlp did not produce an audio file.")
-            })
-        } else {
-            useful_error(&stderr_output, "yt-dlp could not download this URL.")
         };
-        return Err(ProcessFailure {
-            summary: detail,
-            exit_code: status.code(),
-            stderr: stderr_output,
-        }
-        .into());
-    }
-    let files = files
-        .into_iter()
-        .map(|path| path.to_string_lossy().to_string())
-        .collect::<Vec<_>>();
 
-    Ok(DownloadResult {
-        url: url.to_string(),
-        destination: destination.to_string_lossy().to_string(),
-        downloaded_count: files.len(),
-        failed_count: warnings.len(),
-        warnings,
-        files,
-        mode,
-        source: DownloadSource::Web,
-        format,
+        let mut warnings = parse_yt_dlp_errors(&outcome.stderr);
+        if !outcome.success && warnings.is_empty() && !outcome.records.is_empty() {
+            warnings.push(useful_error(
+                &outcome.stderr,
+                "One or more playlist items could not be downloaded.",
+            ));
+        }
+
+        let mut files = Vec::with_capacity(outcome.records.len());
+        let mut skipped = 0_usize;
+        for record in &outcome.records {
+            if cancel.load(Ordering::SeqCst) {
+                let _ = staging.cleanup().await;
+                bail!("Download cancelled.");
+            }
+            report_progress(DownloadProgress {
+                phase: "saving".to_string(),
+                percent: None,
+                bytes_written: 0,
+                total_bytes: None,
+                title: "Adding artwork and saving".to_string(),
+                item_index: None,
+                item_count: None,
+                source: DownloadSource::Web,
+            });
+            add_missing_cover(record, image_client.as_ref()).await;
+            let staged_file = StagedFile {
+                source: record.path.clone(),
+                rendered_target: record.rendered_target.clone(),
+            };
+            match finalize_staged_file(&staging, staged_file, format).await {
+                Ok(FinalizedFile::Moved(path)) => files.push(path),
+                Ok(FinalizedFile::AlreadyExists(path)) => {
+                    skipped += 1;
+                    files.push(path);
+                }
+                Err(error) => {
+                    warnings.push(format!("Could not save a downloaded track: {error:#}"))
+                }
+            }
+        }
+        if let Err(error) = staging.cleanup().await {
+            warnings.push(error.to_string());
+        }
+
+        files.sort();
+        files.dedup();
+        if !files.is_empty() {
+            warnings.extend(notes);
+            let files = files
+                .into_iter()
+                .map(|path| path.to_string_lossy().to_string())
+                .collect::<Vec<_>>();
+            let downloaded = files.len().saturating_sub(skipped);
+            let failed = parse_yt_dlp_errors(&outcome.stderr).len();
+            return Ok(DownloadResult {
+                url: url.to_string(),
+                destination: destination.to_string_lossy().to_string(),
+                downloaded_count: downloaded,
+                skipped_count: skipped,
+                failed_count: failed,
+                warnings,
+                files,
+                mode,
+                source: DownloadSource::Web,
+                format,
+            });
+        }
+
+        // Nothing was saved. Decide whether another attempt can help.
+        let reason = retry_reason(&outcome.stderr);
+        let can_retry = attempt < 3
+            && match reason {
+                Some(RetryReason::Network) => true,
+                Some(RetryReason::Cookies) => use_cookies,
+                Some(RetryReason::Stale) => {
+                    !updated || (youtube && strategy == ClientStrategy::Default)
+                }
+                Some(RetryReason::BotCheck) => youtube && strategy == ClientStrategy::Default,
+                None => false,
+            };
+        if !can_retry {
+            let summary = if outcome.success {
+                warnings.first().cloned().unwrap_or_else(|| {
+                    useful_error(&outcome.stderr, "yt-dlp did not produce an audio file.")
+                })
+            } else {
+                useful_error(&outcome.stderr, "yt-dlp could not download this URL.")
+            };
+            return Err(ProcessFailure {
+                summary,
+                exit_code: outcome.exit_code,
+                stderr: outcome.stderr,
+            }
+            .into());
+        }
+
+        match reason {
+            Some(RetryReason::Network) => {
+                tokio::time::sleep(Duration::from_secs(2 + u64::from(attempt) * 2)).await;
+            }
+            Some(RetryReason::Cookies) => {
+                use_cookies = false;
+                notes.push(
+                    "Loavy couldn't read your browser's YouTube sign-in, so it downloaded without it. Close the browser or choose Firefox in YouTube sign-in."
+                        .to_string(),
+                );
+            }
+            Some(RetryReason::Stale) if !updated => {
+                updated = true;
+                if let Ok(executable) =
+                    ensure_yt_dlp(app_data_dir, cancel, report_progress, UpdatePolicy::Force).await
+                {
+                    tools.executable = executable;
+                }
+            }
+            _ => {
+                strategy = ClientStrategy::Alternate;
+            }
+        }
+        attempt += 1;
+    }
+}
+
+/// Runs a yt-dlp search and returns flat results (no download).
+pub(super) async fn search(
+    tools: &YtDlpTools,
+    query_url: &str,
+    limit: usize,
+    from_music: bool,
+    cancel: &AtomicBool,
+) -> Result<Vec<super::matcher::Candidate>> {
+    // Searches never use browser cookies: a locked cookie database must not
+    // stop Loavy from finding songs.
+    let mut command = tools.base_command(false);
+    command
+        .args([
+            "--flat-playlist",
+            "--dump-single-json",
+            "--no-warnings",
+            "--extractor-retries",
+            "3",
+            "--socket-timeout",
+            "20",
+            "--playlist-end",
+        ])
+        .arg(limit.to_string())
+        .arg(query_url);
+    let child = command
+        .spawn()
+        .context("Could not start the YouTube search.")?;
+    let output = tokio::select! {
+        output = child.wait_with_output() => output.context("The YouTube search did not finish.")?,
+        _ = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                if cancel.load(Ordering::SeqCst) { break; }
+            }
+        } => bail!("Download cancelled."),
+        _ = tokio::time::sleep(Duration::from_secs(60)) => bail!("The YouTube search timed out."),
+    };
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("{}", useful_error(&stderr, "The YouTube search failed."));
+    }
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .context("The YouTube search returned unreadable results.")?;
+    Ok(parse_search_results(&value, from_music))
+}
+
+pub(super) fn parse_search_results(
+    value: &serde_json::Value,
+    from_music: bool,
+) -> Vec<super::matcher::Candidate> {
+    let entries = value
+        .get("entries")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let id = entry
+                .get("id")
+                .and_then(serde_json::Value::as_str)?
+                .to_string();
+            // Only videos (11 character ids); skip channels, albums and playlists.
+            if id.len() != 11 {
+                return None;
+            }
+            if let Some(url) = entry.get("url").and_then(serde_json::Value::as_str) {
+                if url.contains("/channel/") || url.contains("list=") && !url.contains("watch") {
+                    return None;
+                }
+            }
+            let title = entry
+                .get("title")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let mut channel = ["channel", "uploader", "artist", "creator"]
+                .iter()
+                .find_map(|key| entry.get(*key).and_then(serde_json::Value::as_str))
+                .unwrap_or_default()
+                .to_string();
+            if let Some(artists) = entry.get("artists").and_then(serde_json::Value::as_array) {
+                let names = artists
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if !names.is_empty() {
+                    channel = format!("{channel} {names}");
+                }
+            }
+            Some(super::matcher::Candidate {
+                id,
+                title,
+                channel,
+                duration_secs: entry.get("duration").and_then(serde_json::Value::as_f64),
+                from_music,
+                rank: 0,
+            })
+        })
+        .enumerate()
+        .map(|(rank, mut candidate)| {
+            candidate.rank = rank;
+            candidate
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum UpdatePolicy {
+    /// Check GitHub for a newer yt-dlp at most every few hours.
+    Auto,
+    /// Check now (after YouTube errors, or when repairing tools).
+    Force,
+}
+
+/// How often Loavy looks for a new yt-dlp. YouTube changes often, and old
+/// builds are the most common reason YouTube downloads stop working.
+const YT_DLP_UPDATE_INTERVAL_SECS: u64 = 6 * 60 * 60;
+const YT_DLP_LATEST_SUMS_URL: &str =
+    "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS";
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+struct YtDlpTrust {
+    version: String,
+    sha256: String,
+    checked_at: u64,
+}
+
+fn yt_dlp_trust_path(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join("tools").join("yt-dlp.trust.json")
+}
+
+async fn read_yt_dlp_trust(app_data_dir: &Path) -> Option<YtDlpTrust> {
+    let content = tokio::fs::read(yt_dlp_trust_path(app_data_dir))
+        .await
+        .ok()?;
+    serde_json::from_slice(&content).ok()
+}
+
+async fn write_yt_dlp_trust(app_data_dir: &Path, trust: &YtDlpTrust) {
+    if let Ok(content) = serde_json::to_vec_pretty(trust) {
+        let path = yt_dlp_trust_path(app_data_dir);
+        let partial = path.with_extension("json.download");
+        if tokio::fs::write(&partial, content).await.is_ok() {
+            let _ = atomic_replace(&partial, &path).await;
+        }
+    }
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+/// Finds the newest stable yt-dlp release and the SHA-256 that the release
+/// itself publishes for yt-dlp.exe.
+async fn latest_yt_dlp_release() -> Result<(String, String)> {
+    let no_redirects = reqwest::Client::builder()
+        .user_agent(concat!("Loavy-Player/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .context("Could not prepare the yt-dlp update check.")?;
+    let response = no_redirects
+        .get(YT_DLP_LATEST_SUMS_URL)
+        .send()
+        .await
+        .context("Could not check for a newer yt-dlp.")?;
+    let location = response
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|value| value.to_str().ok())
+        .context("GitHub didn't say which yt-dlp release is the latest.")?
+        .to_string();
+    let tag =
+        parse_release_tag(&location).context("GitHub returned an unexpected yt-dlp release.")?;
+    let sums_url = format!("https://github.com/yt-dlp/yt-dlp/releases/download/{tag}/SHA2-256SUMS");
+
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("Loavy-Player/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .build()
+        .context("Could not prepare the yt-dlp update check.")?;
+    let sums = client
+        .get(&sums_url)
+        .send()
+        .await
+        .context("Could not download the yt-dlp checksums.")?
+        .error_for_status()
+        .context("GitHub rejected the yt-dlp checksum download.")?
+        .text()
+        .await
+        .context("Could not read the yt-dlp checksums.")?;
+    let sha = parse_sha256_sums(&sums, "yt-dlp.exe")
+        .context("The yt-dlp release has no Windows checksum.")?;
+    Ok((tag, sha))
+}
+
+fn parse_release_tag(location: &str) -> Option<String> {
+    let marker = "/releases/download/";
+    let start = location.find(marker)? + marker.len();
+    let tag = location[start..].split('/').next()?;
+    (!tag.is_empty() && tag.len() <= 32 && tag.chars().all(|c| c.is_ascii_digit() || c == '.'))
+        .then(|| tag.to_string())
+}
+
+fn parse_sha256_sums(sums: &str, file_name: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        let mut parts = line.split_whitespace();
+        let hash = parts.next()?;
+        let name = parts.next()?.trim_start_matches('*');
+        (name == file_name && hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()))
+            .then(|| hash.to_ascii_lowercase())
     })
 }
 
-async fn ensure_yt_dlp<F>(
+pub(super) async fn ensure_yt_dlp<F>(
     app_data_dir: &Path,
     cancel: &AtomicBool,
     report_progress: &mut F,
-    allow_trusted_fallback: bool,
+    policy: UpdatePolicy,
 ) -> Result<PathBuf>
 where
     F: FnMut(DownloadProgress),
@@ -665,19 +1210,99 @@ where
         return Ok(executable);
     }
     let executable = yt_dlp_path(app_data_dir);
-    let trusted_existing = trusted_yt_dlp_build(&executable).await;
-    if trusted_existing.as_deref() == Some(YT_DLP_VERSION) {
+    let trust = read_yt_dlp_trust(app_data_dir).await;
+    let current = trusted_yt_dlp_build(&executable, trust.as_ref()).await;
+    let now = unix_now();
+    let recently_checked = trust
+        .as_ref()
+        .is_some_and(|trust| now.saturating_sub(trust.checked_at) < YT_DLP_UPDATE_INTERVAL_SECS);
+    if current.is_some() && policy == UpdatePolicy::Auto && recently_checked {
         return Ok(executable);
     }
-    match install_yt_dlp(&executable, cancel, report_progress).await {
-        Ok(()) => Ok(executable),
-        Err(_error) if allow_trusted_fallback && trusted_existing.is_some() => Ok(executable),
-        Err(error) => Err(error),
+
+    match latest_yt_dlp_release().await {
+        Ok((tag, sha)) => {
+            let current_hash = file_sha256(&executable).await.ok();
+            if let (Some(version), Some(hash)) = (&current, &current_hash) {
+                if hash.eq_ignore_ascii_case(&sha) {
+                    write_yt_dlp_trust(
+                        app_data_dir,
+                        &YtDlpTrust {
+                            version: version.clone(),
+                            sha256: sha,
+                            checked_at: now,
+                        },
+                    )
+                    .await;
+                    return Ok(executable);
+                }
+            }
+            let url =
+                format!("https://github.com/yt-dlp/yt-dlp/releases/download/{tag}/yt-dlp.exe");
+            match install_yt_dlp(&executable, &url, &sha, &tag, cancel, report_progress).await {
+                Ok(()) => {
+                    write_yt_dlp_trust(
+                        app_data_dir,
+                        &YtDlpTrust {
+                            version: tag,
+                            sha256: sha,
+                            checked_at: now,
+                        },
+                    )
+                    .await;
+                    return Ok(executable);
+                }
+                Err(error) if cancel.load(Ordering::SeqCst) => return Err(error),
+                Err(_) if current.is_some() => {
+                    remember_check(app_data_dir, &executable, current.as_deref(), now).await;
+                    return Ok(executable);
+                }
+                Err(_) => {}
+            }
+        }
+        Err(_) if current.is_some() => {
+            remember_check(app_data_dir, &executable, current.as_deref(), now).await;
+            return Ok(executable);
+        }
+        Err(_) => {}
     }
+
+    // Offline or GitHub unavailable: fall back to the build pinned in Loavy.
+    install_yt_dlp(
+        &executable,
+        YT_DLP_DOWNLOAD_URL,
+        YT_DLP_SHA256,
+        YT_DLP_VERSION,
+        cancel,
+        report_progress,
+    )
+    .await?;
+    remember_check(app_data_dir, &executable, Some(YT_DLP_VERSION), now).await;
+    Ok(executable)
+}
+
+/// Records that the installed build was checked, so a failed update check
+/// doesn't slow down every download.
+async fn remember_check(app_data_dir: &Path, executable: &Path, version: Option<&str>, now: u64) {
+    let (Some(version), Ok(hash)) = (version, file_sha256(executable).await) else {
+        return;
+    };
+    write_yt_dlp_trust(
+        app_data_dir,
+        &YtDlpTrust {
+            version: version.to_string(),
+            sha256: hash,
+            checked_at: now,
+        },
+    )
+    .await;
 }
 
 async fn install_yt_dlp<F>(
     executable: &Path,
+    url: &str,
+    sha256: &str,
+    expected_version: &str,
     cancel: &AtomicBool,
     report_progress: &mut F,
 ) -> Result<()>
@@ -688,11 +1313,11 @@ where
     let result = async {
         download_verified_asset(
             PinnedAsset {
-                url: YT_DLP_DOWNLOAD_URL,
-                sha256: YT_DLP_SHA256,
+                url,
+                sha256,
                 max_bytes: MAX_TOOL_BYTES,
                 partial: &partial,
-                title: "Preparing yt-dlp",
+                title: "Updating yt-dlp",
                 source: DownloadSource::Web,
             },
             cancel,
@@ -700,7 +1325,7 @@ where
         )
         .await?;
         validate_windows_executable(&partial, "yt-dlp").await?;
-        if tool_version(&partial).await.as_deref() != Some(YT_DLP_VERSION) {
+        if tool_version(&partial).await.as_deref() != Some(expected_version) {
             bail!("The downloaded yt-dlp executable did not start with the expected version.");
         }
         atomic_replace(&partial, executable)
@@ -715,14 +1340,17 @@ where
     result
 }
 
-async fn trusted_yt_dlp_build(executable: &Path) -> Option<String> {
+async fn trusted_yt_dlp_build(executable: &Path, trust: Option<&YtDlpTrust>) -> Option<String> {
     // Hash first: never launch an executable from the managed tools directory
-    // until it matches a release that Loavy explicitly trusts.
+    // until it matches a release that Loavy explicitly trusts (pinned in the
+    // app, or verified against the release's own SHA2-256SUMS on install).
     let hash = file_sha256(executable).await.ok()?;
     let expected_version = if hash.eq_ignore_ascii_case(YT_DLP_SHA256) {
-        YT_DLP_VERSION
+        YT_DLP_VERSION.to_string()
     } else if hash.eq_ignore_ascii_case(PREVIOUS_YT_DLP_SHA256) {
-        PREVIOUS_YT_DLP_VERSION
+        PREVIOUS_YT_DLP_VERSION.to_string()
+    } else if let Some(trust) = trust.filter(|trust| hash.eq_ignore_ascii_case(&trust.sha256)) {
+        trust.version.clone()
     } else {
         return None;
     };
@@ -742,9 +1370,11 @@ async fn yt_dlp_health(app_data_dir: &Path) -> ToolHealth {
     if !executable.is_file() {
         return ToolHealth::missing(Some(YT_DLP_VERSION));
     }
-    match trusted_yt_dlp_build(&executable).await {
-        Some(version) if version == YT_DLP_VERSION => {
-            ToolHealth::ready(Some(version), Some(YT_DLP_VERSION))
+    let trust = read_yt_dlp_trust(app_data_dir).await;
+    match trusted_yt_dlp_build(&executable, trust.as_ref()).await {
+        // Dates compare correctly as text (YYYY.MM.DD).
+        Some(version) if version.as_str() >= YT_DLP_VERSION => {
+            ToolHealth::ready(Some(version.clone()), Some(version.as_str()))
         }
         Some(version) => ToolHealth::update_available(version, YT_DLP_VERSION),
         None => ToolHealth::corrupt(
@@ -763,7 +1393,7 @@ pub(super) async fn repair_tools<F>(
 where
     F: FnMut(DownloadProgress),
 {
-    ensure_yt_dlp(app_data_dir, cancel, report_progress, false).await?;
+    ensure_yt_dlp(app_data_dir, cancel, report_progress, UpdatePolicy::Force).await?;
     ensure_managed_deno(app_data_dir, cancel, report_progress).await?;
     Ok(())
 }
@@ -1140,9 +1770,10 @@ mod tests {
 
     use super::{
         extract_deno_executable, finalize_staged_file, is_youtube_url, parse_file_record,
-        parse_phase_line, parse_progress_line, parse_yt_dlp_errors, safe_relative_target,
-        sanitize_target_component, version_at_least, DownloadFormat, FinalizedFile, StagedFile,
-        StagingDirectory, MAX_TARGET_COMPONENT_BYTES,
+        parse_phase_line, parse_progress_line, parse_release_tag, parse_search_results,
+        parse_sha256_sums, parse_yt_dlp_errors, retry_reason, safe_relative_target,
+        sanitize_target_component, version_at_least, DownloadFormat, FinalizedFile, RetryReason,
+        StagedFile, StagingDirectory, MAX_TARGET_COMPONENT_BYTES,
     };
 
     fn temporary_test_directory(label: &str) -> PathBuf {
@@ -1235,6 +1866,63 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_latest_release_and_its_windows_checksum() {
+        assert_eq!(
+            parse_release_tag(
+                "https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.20/SHA2-256SUMS"
+            )
+            .as_deref(),
+            Some("2026.11.20")
+        );
+        assert!(
+            parse_release_tag("https://github.com/yt-dlp/yt-dlp/releases/download/../x").is_none()
+        );
+        let sums = format!(
+            "{}  yt-dlp\n{}  yt-dlp.exe\n",
+            "a".repeat(64),
+            "B".repeat(64)
+        );
+        assert_eq!(parse_sha256_sums(&sums, "yt-dlp.exe"), Some("b".repeat(64)));
+        assert_eq!(parse_sha256_sums(&sums, "yt-dlp_x86.exe"), None);
+    }
+
+    #[test]
+    fn picks_retry_reasons_from_yt_dlp_errors() {
+        assert_eq!(
+            retry_reason("ERROR: [youtube] x: Sign in to confirm you're not a bot"),
+            Some(RetryReason::BotCheck)
+        );
+        assert_eq!(
+            retry_reason("ERROR: unable to download video data: HTTP Error 403: Forbidden"),
+            Some(RetryReason::Stale)
+        );
+        assert_eq!(
+            retry_reason("ERROR: Read timed out."),
+            Some(RetryReason::Network)
+        );
+        assert_eq!(
+            retry_reason("ERROR: Could not copy Chrome cookie database"),
+            Some(RetryReason::Cookies)
+        );
+        assert_eq!(retry_reason("ERROR: Video unavailable"), None);
+    }
+
+    #[test]
+    fn reads_flat_search_results() {
+        let value = serde_json::json!({"entries": [
+            {"id": "dQw4w9WgXcQ", "title": "Song", "channel": "Artist - Topic", "duration": 213.0},
+            {"id": "UCabcdefghijklmnopqrstuv", "title": "Artist", "url": "https://www.youtube.com/channel/UCabc"},
+            {"id": "abcdefghijk", "title": "Song (Live)", "uploader": "Fan"}
+        ]});
+        let results = parse_search_results(&value, true);
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].duration_secs, Some(213.0));
+        assert!(results[0].from_music);
+        assert_eq!(results[1].rank, 1);
+        assert_eq!(results[1].channel, "Fan");
+    }
+
+    #[test]
     fn extracts_unique_playlist_errors() {
         let errors = parse_yt_dlp_errors(
             "WARNING: unavailable\nERROR: [site] first item\nERROR: [site] first item\n",
@@ -1246,13 +1934,16 @@ mod tests {
     fn parses_authenticated_file_records_without_trimming_the_target() {
         let prefix = "LOAVY_FILE_unpredictable|";
         let parsed = parse_file_record(
-            "LOAVY_FILE_unpredictable|000001.m4a|  Artist / Song  ",
+            "LOAVY_FILE_unpredictable|000001.m4a|dQw4w9WgXcQ|212.0|NA|  Artist / Song | x ",
             prefix,
         )
         .unwrap();
-        assert_eq!(parsed.0, PathBuf::from("000001.m4a"));
-        assert_eq!(parsed.1, "  Artist / Song  ");
-        assert!(parse_file_record("LOAVY_FILE_spoof|000001.m4a|Song", prefix).is_none());
+        assert_eq!(parsed.path, PathBuf::from("000001.m4a"));
+        assert_eq!(parsed.id, "dQw4w9WgXcQ");
+        assert_eq!(parsed.duration, Some(212.0));
+        assert_eq!(parsed.thumbnail, None);
+        assert_eq!(parsed.rendered_target, "  Artist / Song | x ");
+        assert!(parse_file_record("LOAVY_FILE_spoof|000001.m4a|a|1|NA|Song", prefix).is_none());
     }
 
     #[test]

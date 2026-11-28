@@ -1,5 +1,6 @@
 import { api } from "./api";
 import { audioEngine } from "./audioEngine";
+import { t } from "./i18n";
 
 const mutations = new Map<number, Promise<boolean>>();
 
@@ -10,7 +11,7 @@ const mutations = new Map<number, Promise<boolean>>();
  */
 export function toggleAudioTrackFavorite(trackId: number, favoriteHint?: boolean): Promise<boolean> {
   if (!Number.isInteger(trackId) || trackId <= 0) {
-    return Promise.reject(new Error("Favorites are only available for local library songs."));
+    return Promise.reject(new Error(t("Favorites are only available for local library songs.")));
   }
 
   const pendingMutation = mutations.get(trackId);
@@ -25,7 +26,7 @@ export function toggleAudioTrackFavorite(trackId: number, favoriteHint?: boolean
         : snapshot.queue.find((candidate) => candidate.id === trackId);
       const previousFavorite = track?.favorite ?? (pendingMutation ? queuedFavorite : favoriteHint);
       if (previousFavorite === undefined) {
-        throw new Error("This song is no longer available in the playback queue.");
+        throw new Error(t("This song is no longer available in the playback queue."));
       }
       const favorite = !previousFavorite;
       audioEngine.patchTrackFavorite(trackId, favorite);

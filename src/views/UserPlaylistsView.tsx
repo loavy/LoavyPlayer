@@ -13,6 +13,7 @@ import { navigation, useNavigation } from "../lib/navigation";
 import { useAudioSelector } from "../lib/useAudio";
 import { displayTrackTitle } from "../lib/format";
 import type { LibraryFolderEntry, Track } from "../types";
+import { t } from "../lib/i18n";
 
 type Props = { tracks: Track[]; onOpenFolders: () => void };
 
@@ -107,7 +108,7 @@ export function UserPlaylistsView({ tracks, onOpenFolders }: Props) {
   }
   async function reveal(folder: LibraryFolderEntry) {
     try { await api.revealLibraryFolder(folder.rootId, folder.relativePath); }
-    catch (reason) { notify(`Could not open this folder: ${errorMessage(reason)}`, "error"); }
+    catch (reason) { notify(t("Could not open this folder: {0}", errorMessage(reason)), "error"); }
   }
   async function create(name: string) {
     setBusy(true);
@@ -116,13 +117,13 @@ export function UserPlaylistsView({ tracks, onOpenFolders }: Props) {
       await loadFolders(false);
       setCreating(false); open(result.folder);
       setEditing(result.folder);
-      notify(result.status === "created" ? `Created “${result.folder.name}”.` : `Opened “${result.folder.name}”.`, "success");
-    } catch (reason) { notify(`Could not create playlist: ${errorMessage(reason)}`, "error"); }
+      notify(result.status === "created" ? t("Created “{0}”.", result.folder.name) : t("Opened “{0}”.", result.folder.name), "success");
+    } catch (reason) { notify(t("Could not create playlist: {0}", errorMessage(reason)), "error"); }
     finally { setBusy(false); }
   }
 
   const editor = editing && appearances.loaded && <PlaylistEditor key={playlistKey(editing)} folder={editing} appearance={appearanceFor(editing)} fallback={covers.get(playlistKey(editing))}
-    onClose={() => setEditing(null)} onSaved={() => notify("Playlist updated. Looking good.", "success")} />;
+    onClose={() => setEditing(null)} onSaved={() => notify(t("Playlist updated. Looking good."), "success")} />;
 
   if (selected) {
     const look = appearanceFor(selected);
@@ -131,56 +132,56 @@ export function UserPlaylistsView({ tracks, onOpenFolders }: Props) {
     return <section className="playlistDetailView" ref={pageRef} style={playlistStyle(look)} data-playlist-source="folder">
       <header className="playlistHero">
         <PlaylistBanner appearance={look} />
-        <button className="playlistBackButton" onClick={() => navigation.view("playlists")} aria-label="Back to playlists"><ArrowLeft size={18} /></button>
-        <button className="playlistHeroCover" onClick={() => setEditing(selected)} disabled={!appearances.loaded} aria-label="Edit playlist cover"><PlaylistArtwork appearance={look} fallback={covers.get(selectedKey!)} /><span><Pencil size={18} /> Change cover</span></button>
-        <div className="playlistHeroText"><span className="playlistEyebrow">YOUR PLAYLIST</span>
+        <button className="playlistBackButton" onClick={() => navigation.view("playlists")} aria-label={t("Back to playlists")}><ArrowLeft size={18} /></button>
+        <button className="playlistHeroCover" onClick={() => setEditing(selected)} disabled={!appearances.loaded} aria-label={t("Edit playlist cover")}><PlaylistArtwork appearance={look} fallback={covers.get(selectedKey!)} /><span><Pencil size={18} /> {t("Change cover")}</span></button>
+        <div className="playlistHeroText"><span className="playlistEyebrow">{t("YOUR PLAYLIST")}</span>
           <h2 ref={headingRef} tabIndex={-1}>{look.name}</h2>
           {look.description && <p>{look.description}</p>}
-          <div className="playlistHeroMeta"><span>Made by you</span><i />{selectedTracks.length} songs{minutes > 0 && <><i />{minutes >= 60 ? `${Math.floor(minutes / 60)} hr ${minutes % 60} min` : `${minutes} min`}</>}</div>
+          <div className="playlistHeroMeta"><span>{t("Made by you")}</span><i />{selectedTracks.length} {t("songs")}{minutes > 0 && <><i />{minutes >= 60 ? t("{0} hr {1} min", Math.floor(minutes / 60), minutes % 60) : t("{0} min", minutes)}</>}</div>
         </div>
       </header>
       <div className="playlistActionBar">
-        <button className="playlistPlayButton" onClick={() => play(selected)} disabled={!selectedTracks.length}>{active && playback.playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />} {active && playback.playing ? "Pause" : active ? "Resume" : "Play"}</button>
-        <button className="iconButton" onClick={() => play(selected, true)} disabled={!selectedTracks.length} aria-label="Shuffle playlist" title="Shuffle"><Shuffle size={20} /></button>
-        <button className="secondaryAction playlistEditButton" onClick={() => setEditing(selected)} disabled={!appearances.loaded}><Pencil size={15} /> Edit playlist</button>
-        <button className="playlistFolderLink" onClick={() => void reveal(selected)} title={selected.path}><FolderOpen size={16} /><span>Open folder</span><ArrowUpRight size={13} /></button>
+        <button className="playlistPlayButton" onClick={() => play(selected)} disabled={!selectedTracks.length}>{active && playback.playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />} {active && playback.playing ? t("Pause") : active ? t("Resume") : t("Play")}</button>
+        <button className="iconButton" onClick={() => play(selected, true)} disabled={!selectedTracks.length} aria-label={t("Shuffle playlist")} title={t("Shuffle")}><Shuffle size={20} /></button>
+        <button className="secondaryAction playlistEditButton" onClick={() => setEditing(selected)} disabled={!appearances.loaded}><Pencil size={15} /> {t("Edit playlist")}</button>
+        <button className="playlistFolderLink" onClick={() => void reveal(selected)} title={selected.path}><FolderOpen size={16} /><span>{t("Open folder")}</span><ArrowUpRight size={13} /></button>
       </div>
       <div className="playlistTrackHost">
         {selectedTracks.length ? <VirtualSongList tracks={selectedTracks} playbackQueue={selectedTracks} scrollParentRef={pageRef} playlistKey={selectedKey!} /> :
-          <section className="emptyState compactEmpty"><ListMusic size={32} /><h2>A fresh start.</h2><p>Add a song from its menu to start this playlist.</p></section>}
+          <section className="emptyState compactEmpty"><ListMusic size={32} /><h2>{t("A fresh start.")}</h2><p>{t("Add a song from its menu to start this playlist.")}</p></section>}
       </div>
       {editor}
     </section>;
   }
 
   return <section className="userPlaylistsView" data-playlist-source="folder">
-    <header className="playlistsIntro"><div><span>YOUR LIBRARY</span><h2>Playlists</h2><p>{folders.length} collections</p></div>
-      <button className="primaryAction" onClick={() => setCreating(true)}><Plus size={17} /> New playlist</button>
+    <header className="playlistsIntro"><div><span>{t("YOUR LIBRARY")}</span><h2>{t("Playlists")}</h2><p>{t("{0} collections", folders.length)}</p></div>
+      <button className="primaryAction" onClick={() => setCreating(true)}><Plus size={17} /> {t("New playlist")}</button>
     </header>
     <div className="playlistCollectionToolbar">
-      <label className="playlistSearch"><Search size={16} /><input aria-label="Find a playlist" placeholder="Find a playlist" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <span>{visible.length} playlists</span>
-      <select aria-label="Sort playlists" value={sort} onChange={(event) => setSort(event.target.value)}><option value="name">Name A–Z</option><option value="tracks">Most songs</option></select>
-      <button className="iconButton" title="Browse folders" aria-label="Browse folders" onClick={onOpenFolders}><FolderOpen size={17} /></button>
+      <label className="playlistSearch"><Search size={16} /><input aria-label={t("Find a playlist")} placeholder={t("Find a playlist")} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      <span>{t("{0} playlists", visible.length)}</span>
+      <select aria-label={t("Sort playlists")} value={sort} onChange={(event) => setSort(event.target.value)}><option value="name">{t("Name A–Z")}</option><option value="tracks">{t("Most songs")}</option></select>
+      <button className="iconButton" title={t("Browse folders")} aria-label={t("Browse folders")} onClick={onOpenFolders}><FolderOpen size={17} /></button>
     </div>
-    {appearances.error && <p className="playlistAppearanceError" role="status">Your saved playlist style could not be loaded. <button className="secondaryAction" onClick={() => void retryPlaylistAppearances().catch(() => undefined)}>Try again</button></p>}
-    {loading ? <div className="emptyState"><LoaderCircle size={28} className="spin" /><p>Finding your collections…</p></div> :
-      loadError ? <div className="emptyState" role="alert"><h2>Could not load playlists</h2><p>{loadError}</p><button className="secondaryAction" onClick={() => void loadFolders(true)}>Try again</button></div> :
-      visible.length ? <div className="playlistGrid" role="list" aria-label="Your playlists">
+    {appearances.error && <p className="playlistAppearanceError" role="status">{t("Your saved playlist style could not be loaded.")} <button className="secondaryAction" onClick={() => void retryPlaylistAppearances().catch(() => undefined)}>{t("Try again")}</button></p>}
+    {loading ? <div className="emptyState"><LoaderCircle size={28} className="spin" /><p>{t("Finding your collections…")}</p></div> :
+      loadError ? <div className="emptyState" role="alert"><h2>{t("Could not load playlists")}</h2><p>{loadError}</p><button className="secondaryAction" onClick={() => void loadFolders(true)}>{t("Try again")}</button></div> :
+      visible.length ? <div className="playlistGrid" role="list" aria-label={t("Your playlists")}>
         {visible.map((folder) => {
           const key = playlistKey(folder); const look = appearanceFor(folder);
           const active = playback.key === key && !!playback.current;
           return <div className={`playlistGridItem${active ? " activePlaylist" : ""}`} role="listitem" key={key} style={playlistStyle(look)}>
             <button className="playlistCard" onClick={() => open(folder)} ref={(node) => { if (node) folderRefs.current.set(key, node); else folderRefs.current.delete(key); }}>
               <PlaylistArtwork appearance={look} fallback={covers.get(key)} />
-              <strong title={look.name}>{look.name}</strong>{active ? <span className="playlistPlayingStatus" title={displayTrackTitle(playback.current!)}><AudioLines size={13} />{playback.playing ? "Playing" : "Paused"} · {displayTrackTitle(playback.current!)}</span> : <span>{folder.indexedTrackCount} songs{look.description ? ` · ${look.description}` : " · Your collection"}</span>}
+              <strong title={look.name}>{look.name}</strong>{active ? <span className="playlistPlayingStatus" title={displayTrackTitle(playback.current!)}><AudioLines size={13} />{playback.playing ? t("Playing") : t("Paused")} · {displayTrackTitle(playback.current!)}</span> : <span>{t("{0} songs{1}", folder.indexedTrackCount, look.description ? ` · ${look.description}` : t(" · Your collection"))}</span>}
             </button>
-            <button className="playlistCardEdit" onClick={() => setEditing(folder)} disabled={!appearances.loaded} aria-label={`Edit ${look.name}`}><Pencil size={15} /></button>
-            <button className="playlistCardPlay" onClick={() => play(folder)} disabled={!folder.indexedTrackCount} aria-label={`${active && playback.playing ? "Pause" : active ? "Resume" : "Play"} ${look.name}`}>{active && playback.playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}</button>
+            <button className="playlistCardEdit" onClick={() => setEditing(folder)} disabled={!appearances.loaded} aria-label={t("Edit {0}", look.name)}><Pencil size={15} /></button>
+            <button className="playlistCardPlay" onClick={() => play(folder)} disabled={!folder.indexedTrackCount} aria-label={`${active && playback.playing ? t("Pause") : active ? t("Resume") : t("Play")} ${look.name}`}>{active && playback.playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}</button>
           </div>;
         })}
-      </div> : <div className="emptyState"><ListMusic size={38} /><h2>{query ? "No playlists found" : "Make room for your favorites."}</h2><p>{query ? "Try a different name." : "Create a playlist, add a few songs, and make it yours."}</p>{!query && <button className="primaryAction" onClick={() => setCreating(true)}><Plus size={16} /> New playlist</button>}</div>}
-    {creating && <PromptDialog title="A new collection" description="Give your playlist a name. You can add artwork and color next." label="Playlist name" submitLabel="Create playlist" busy={busy} validate={validateWindowsFolderName} onSubmit={(name) => void create(name)} onClose={() => !busy && setCreating(false)} />}
+      </div> : <div className="emptyState"><ListMusic size={38} /><h2>{query ? t("No playlists found") : t("Make room for your favorites.")}</h2><p>{query ? t("Try a different name.") : t("Create a playlist, add a few songs, and make it yours.")}</p>{!query && <button className="primaryAction" onClick={() => setCreating(true)}><Plus size={16} /> {t("New playlist")}</button>}</div>}
+    {creating && <PromptDialog title={t("A new collection")} description={t("Give your playlist a name. You can add artwork and color next.")} label={t("Playlist name")} submitLabel={t("Create playlist")} busy={busy} validate={validateWindowsFolderName} onSubmit={(name) => void create(name)} onClose={() => !busy && setCreating(false)} />}
     {editor}
   </section>;
 }

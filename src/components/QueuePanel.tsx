@@ -11,6 +11,7 @@ import { audioEngine, type AudioSnapshot } from "../lib/audioEngine";
 import { displayArtist, displayTrackTitle } from "../lib/format";
 import { useAudioSelector } from "../lib/useAudio";
 import { Cover } from "./Cover";
+import { t } from "../lib/i18n";
 
 const QUEUE_ROW_HEIGHT = 58;
 const QUEUE_ROW_GAP = 4;
@@ -175,18 +176,18 @@ export function QueuePanel({ onClose, embedded = false }: { onClose: () => void;
   }
 
   const panel = (
-      <div className={embedded ? "queuePanel embeddedQueue" : "queuePanel"} ref={panelRef} role={embedded ? "region" : "dialog"} aria-modal={embedded ? undefined : true} aria-label="Playback queue" tabIndex={-1}>
+      <div className={embedded ? "queuePanel embeddedQueue" : "queuePanel"} ref={panelRef} role={embedded ? "region" : "dialog"} aria-modal={embedded ? undefined : true} aria-label={t("Playback queue")} tabIndex={-1}>
         <header className="queueHeader">
-          <div><ListMusic size={20} /><span><strong>Queue</strong><small>{audio.upNext.length} next up</small></span></div>
-          <button className="iconButton" onClick={onClose} aria-label="Close queue"><X size={19} /></button>
+          <div><ListMusic size={20} /><span><strong>{t("Queue")}</strong><small>{t("{0} next up", audio.upNext.length)}</small></span></div>
+          <button className="iconButton" onClick={onClose} aria-label={t("Close queue")}><X size={19} /></button>
         </header>
 
-        {audio.localControlBlocked && <p className="queuePermission">The room host controls playback and the queue.</p>}
+        {audio.localControlBlocked && <p className="queuePermission">{t("The room host controls playback and the queue.")}</p>}
 
         <div className="queueContent">
-          {embedded && audio.currentIndex > 0 && <section className="queueSection queueHistory"><header><span>History</span></header>{audio.queue.slice(Math.max(0, audio.currentIndex - 2), audio.currentIndex).map((track, offset) => <button className="queueHistoryTrack" key={`${track.id}:${offset}`} onClick={() => void audioEngine.playQueuedItem(Math.max(0, audio.currentIndex - 2) + offset)} disabled={audio.localControlBlocked}><Cover path={track.coverPath} title={track.album || undefined} size="sm" /><span><strong>{displayTrackTitle(track)}</strong><small>{displayArtist(track.artist)}</small></span></button>)}</section>}
+          {embedded && audio.currentIndex > 0 && <section className="queueSection queueHistory"><header><span>{t("History")}</span></header>{audio.queue.slice(Math.max(0, audio.currentIndex - 2), audio.currentIndex).map((track, offset) => <button className="queueHistoryTrack" key={`${track.id}:${offset}`} onClick={() => void audioEngine.playQueuedItem(Math.max(0, audio.currentIndex - 2) + offset)} disabled={audio.localControlBlocked}><Cover path={track.coverPath} title={track.album || undefined} size="sm" /><span><strong>{displayTrackTitle(track)}</strong><small>{displayArtist(track.artist)}</small></span></button>)}</section>}
           <section className="queueSection">
-            <header><span>Now playing</span></header>
+            <header><span>{t("Now playing")}</span></header>
             {audio.current ? (
               <button
                 className="queueTrack current"
@@ -198,18 +199,18 @@ export function QueuePanel({ onClose, embedded = false }: { onClose: () => void;
                 <span><strong>{displayTrackTitle(audio.current)}</strong><small>{displayArtist(audio.current.artist)}</small></span>
                 {audio.playing ? <Pause size={18} /> : <Play size={18} fill="currentColor" />}
               </button>
-            ) : <p className="queueEmpty">Choose a song to start a queue.</p>}
+            ) : <p className="queueEmpty">{t("Choose a song to start a queue.")}</p>}
           </section>
 
           <section className="queueSection queueUpcoming">
             <header>
-              <span>Next up</span>
+              <span>{t("Next up")}</span>
               {!!audio.upNext.length && (
                 <button
                   onClick={() => audioEngine.clearUpcoming()}
                   disabled={audio.localControlBlocked}
-                  aria-label={`Clear ${audio.upNext.length} upcoming songs`}
-                >Clear</button>
+                  aria-label={t("Clear {0} upcoming songs", audio.upNext.length)}
+                >{t("Clear")}</button>
               )}
             </header>
             <div
@@ -219,7 +220,7 @@ export function QueuePanel({ onClose, embedded = false }: { onClose: () => void;
               onKeyDown={onQueueKeyDown}
               role="list"
               tabIndex={0}
-              aria-label={`Next up, ${audio.upNext.length} ${audio.upNext.length === 1 ? "song" : "songs"}`}
+              aria-label={t("Next up, {0} {1}", audio.upNext.length, audio.upNext.length === 1 ? t("song") : t("songs"))}
             >
               {!!audio.upNext.length && (
                 <div className="queueListSpacer" style={{ height: audio.upNext.length * QUEUE_ROW_STRIDE }}>
@@ -235,7 +236,7 @@ export function QueuePanel({ onClose, embedded = false }: { onClose: () => void;
                     aria-setsize={audio.upNext.length}
                     aria-posinset={offset + 1}
                   >
-                    <button className="queueTrackMain" onClick={() => void audioEngine.playQueuedItem(queueIndex)} disabled={audio.localControlBlocked} title="Play now">
+                    <button className="queueTrackMain" onClick={() => void audioEngine.playQueuedItem(queueIndex)} disabled={audio.localControlBlocked} title={t("Play now")}>
                       <Cover path={track.coverPath} title={track.album || undefined} size="sm" />
                       <span><strong>{displayTrackTitle(track)}</strong><small>{displayArtist(track.artist)}</small></span>
                       <Play size={15} />
@@ -244,17 +245,17 @@ export function QueuePanel({ onClose, embedded = false }: { onClose: () => void;
                       <button
                         onClick={() => audioEngine.moveQueueItem(queueIndex, queueIndex - 1)}
                         disabled={audio.localControlBlocked || offset === 0}
-                        aria-label={`Move ${displayTrackTitle(track)} up`}
+                        aria-label={t("Move {0} up", displayTrackTitle(track))}
                       ><ChevronUp size={15} /></button>
                       <button
                         onClick={() => audioEngine.moveQueueItem(queueIndex, queueIndex + 1)}
                         disabled={audio.localControlBlocked || offset === audio.upNext.length - 1}
-                        aria-label={`Move ${displayTrackTitle(track)} down`}
+                        aria-label={t("Move {0} down", displayTrackTitle(track))}
                       ><ChevronDown size={15} /></button>
                       <button
                         onClick={() => audioEngine.removeFromQueue(queueIndex)}
                         disabled={audio.localControlBlocked}
-                        aria-label={`Remove ${displayTrackTitle(track)} from queue`}
+                        aria-label={t("Remove {0} from queue", displayTrackTitle(track))}
                       ><Trash2 size={15} /></button>
                     </span>
                   </div>
@@ -264,7 +265,7 @@ export function QueuePanel({ onClose, embedded = false }: { onClose: () => void;
                 </div>
               )}
               {!audio.upNext.length && (
-                <div className="queueEmpty queueEmptyState"><ListMusic size={28} /><strong>Nothing queued</strong><span>Use a song's menu to play it next or add it here.</span></div>
+                <div className="queueEmpty queueEmptyState"><ListMusic size={28} /><strong>{t("Nothing queued")}</strong><span>{t("Use a song's menu to play it next or add it here.")}</span></div>
               )}
             </div>
           </section>

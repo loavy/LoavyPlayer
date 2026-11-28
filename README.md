@@ -7,7 +7,7 @@
 **A local-first music player for Windows and Fedora Linux.**<br />
 Your files, your library, your listening room. No account, no cloud, no tracking.
 
-[![Version](https://img.shields.io/badge/version-12.6.0-f2b661?style=flat-square)](https://github.com/loavy/LoavyPlayer/releases)
+[![Version](https://img.shields.io/badge/version-13.2.0-a3adff?style=flat-square)](https://github.com/loavy/LoavyPlayer/releases)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-2d2438?style=flat-square&logo=windows&logoColor=white)](#-windows)
 [![Fedora](https://img.shields.io/badge/Fedora-43%2B-2d2438?style=flat-square&logo=fedora&logoColor=white)](#-fedora-linux)
 [![Tauri](https://img.shields.io/badge/Tauri-2-2d2438?style=flat-square&logo=tauri&logoColor=white)](https://v2.tauri.app/)
@@ -84,7 +84,7 @@ Your files, your library, your listening room. No account, no cloud, no tracking
 <td width="50%" valign="top">
 
 ### 🎨 Made to look good
-- **Afterglow** design with floating panels that pick up album colors
+- **Quiet** design: one calm graphite surface where the only colour comes from the album that's playing
 - Real **glass & blur** on Windows with an adjustable opacity
 - Dark and light themes, six accent presets or any color you like
 - Density, font size, high contrast and reduced motion options
@@ -129,7 +129,7 @@ sudo dnf install ./Loavy*.rpm
 Launch **Loavy Player** from your applications menu. To remove it: `sudo dnf remove loavy-player` (your library data stays in your profile).
 
 > [!NOTE]
-> On Linux, playback uses WebKitGTK and your system's GStreamer codecs, so AAC/M4A may need extra codec packages. Tray playback needs a desktop with tray support (KDE Plasma, or GNOME with an AppIndicator extension). The downloader uses tools you install yourself: `yt-dlp`, `ffmpeg`, Node.js 22+ or Deno 2.3+, and `spotdl` for Spotify links.
+> On Linux, playback uses WebKitGTK and your system's GStreamer codecs, so AAC/M4A may need extra codec packages. Tray playback needs a desktop with tray support (KDE Plasma, or GNOME with an AppIndicator extension). The downloader uses tools you install yourself: `yt-dlp` (keep it updated, for example with `yt-dlp -U` or your package manager), `ffmpeg`, and Node.js 22+ or Deno 2.3+. `spotdl` is optional; Loavy only uses it as a fallback for Spotify links.
 
 ## 🚀 First steps
 
@@ -221,16 +221,20 @@ Some mesh VPNs block the nearby search; pasting the invite still works. A public
 
 <br />
 
-1. Open **Downloader** and paste a link (or select **Paste**). Loavy shows which site it recognized.
+1. Open **Downloader** and paste a link (or select **Paste**). Loavy shows which site it recognized. Links without `https://`, `spotify:track:…` URIs and `spotify.link` share links work too.
 2. Choose what to get (a single song, an album or a playlist) when the link doesn't decide it for you.
 3. Pick a **Format**: **M4A** (recommended), **MP3**, **Opus** or **FLAC**.
 4. Check **Save to** (default `Downloads/Loavy Player`) and select **Download**.
 
-The progress card shows each step (Read, Download, Convert, Tag, Save). When it's done, open the files straight from the result or from **Recent downloads**. The **File names** tab sets how files and folders are named (default `{artist} - {title}` in `{album_artist}/{album}`), with a live preview.
+The progress card shows each step (Read, Match, Download, Convert, Tag, Save). When it's done, open the files straight from the result or from **Recent downloads**. The **Options** tab sets how files and folders are named (default `{artist} - {title}` in `{album_artist}/{album}`), with a live preview.
 
-**Spotify links** give Loavy the right title, artist, album and cover through spotDL. The audio itself comes from a matching public YouTube upload, so quality depends on that match; FLAC can't add detail that isn't there.
+**Queue.** Paste several links at once (one per line or separated by spaces), or paste more while a download is running: they wait in **Up next** and start one after another. The sidebar shows the progress from any page, and a notification tells you when it's done.
 
-On Windows, Loavy installs pinned, checksum-verified copies of yt-dlp, FFmpeg, spotDL and Deno the first time they're needed. The **Tools ready** button at the top shows their status and can repair them.
+**Spotify links.** Loavy reads the song list itself: from your account when Spotify is connected (complete albums and private playlists, with ISRC codes), otherwise from Spotify's public page. For each song it searches YouTube Music and YouTube, and picks the upload whose title, artist and **length** match (official "Topic" audio first; live, cover and sped-up versions are avoided unless the Spotify title asks for them). Then it writes Spotify's title, artists, album, track number, date and cover into the file. Up to three songs are handled at the same time, songs already in the folder are skipped, and playlists get an `.m3u8` in Spotify's order. spotDL is only used as a fallback. Quality depends on the YouTube source; FLAC can't add detail that isn't there.
+
+**YouTube.** Loavy keeps yt-dlp up to date on its own (it checks GitHub every few hours and verifies the release's own SHA-256 checksum), because old versions are the usual reason YouTube downloads start failing. When a download fails, Loavy retries automatically: after network errors, after updating yt-dlp, and with other YouTube player clients. If YouTube asks to "confirm you're not a bot", choose a browser under **Options → YouTube sign-in** so yt-dlp can use your YouTube sign-in (Firefox works best; close Chrome or Edge while downloading).
+
+On Windows, Loavy installs checksum-verified copies of yt-dlp, FFmpeg and Deno the first time they're needed. The **Tools ready** button at the top shows their status and can repair them.
 
 > [!IMPORTANT]
 > The downloader does not bypass subscriptions, DRM, private content or region locks. Only download media you own or have permission to save, and follow each site's terms.
@@ -261,7 +265,7 @@ Sign-in uses Authorization Code with PKCE. Tokens stay in memory only, so you si
 
 <br />
 
-- **Theme**: dark or light. **Accent**: Honey, Rose, Lilac, Lagoon, Fern, Ember, or a custom color.
+- **Theme**: dark or light. **Accent**: Iris, Honey, Rose, Lilac, Lagoon, Fern, Ember, or a custom color.
 - **Glass & blur** (Windows): your desktop shows through the window with acrylic blur. **Surface opacity** controls how see-through the panels are. High contrast switches to solid surfaces.
 - **Background**: **Ambient glow** (picks up the album colors), **Subtle glow** or **Solid**.
 - **Density**, **font size**, **corners**, **reduced motion** and **high contrast** are all in **Settings → Appearance**.
@@ -358,12 +362,14 @@ src/
   styles.css …      Base styles; later sheets layer on top, in this order:
                     redesign → desktop → audio-glass → spotify → listening-redesign
                     → afterglow (theme + glass) → jam-room → downloader → spotify-studio
+                    → polish (small app-wide fixes) → minimal ("Quiet", the 13 look)
 src-tauri/src/
   commands.rs       Tauri command boundary
   library/          Folder scanner, tags and artwork
   db/               SQLite schema and queries
   room/             Jam host and guest protocol
-  downloader/       yt-dlp and Spotify-link engines
+  downloader/       yt-dlp engine (direct.rs), Spotify reader (spotify_meta.rs),
+                    YouTube matcher (matcher.rs), tag writer (tagging.rs), spotDL fallback
   lyrics.rs         LRCLIB lookup
 tests/              Browser harnesses (*-harness.tsx) and checks (*-browser.mjs)
 packaging/fedora/   Container for RPM builds
@@ -425,7 +431,7 @@ Install Rust with [rustup](https://rustup.rs/) (stable, MSVC on Windows) and use
 - Library, settings, playlists, lyrics and stats are stored on your device.
 - **Offline mode** turns off online lyrics and metadata lookups.
 - Jams are hosted by you; there is no Loavy server.
-- The downloader only contacts the site you paste (and, for Spotify links, Spotify's catalog and the matched YouTube upload).
+- The downloader only contacts the site you paste (and, for Spotify links, Spotify's catalog, YouTube Music search and the matched upload), plus GitHub to keep yt-dlp up to date on Windows.
 
 Read the full [privacy policy](PRIVACY.md).
 

@@ -10,6 +10,7 @@ import { errorMessage, useLibraryActions } from "../lib/LibraryContext";
 import { useAudioSelector } from "../lib/useAudio";
 import { navigation, useNavigation, type FolderLocation as Location } from "../lib/navigation";
 import type { FolderInspection, LibraryFolderEntry, LibraryFolderListing, MusicFolder, Track } from "../types";
+import { t } from "../lib/i18n";
 
 type FolderMenu = { entry: LibraryFolderEntry; point: MenuPoint };
 
@@ -146,7 +147,7 @@ export function FoldersView({ folders, tracks, onOpenSettings }: Props) {
     const additions = tracks.filter((track) => isInside(parentPath(track.path), path));
     if (!additions.length) return false;
     const added = audioEngine.addToQueue(additions);
-    if (added) notify("Folder added to the queue.", "success");
+    if (added) notify(t("Folder added to the queue."), "success");
     return added;
   }
 
@@ -162,10 +163,10 @@ export function FoldersView({ folders, tracks, onOpenSettings }: Props) {
     try {
       if (prompt.kind === "create") {
         await api.createLibraryFolder(location.rootId, location.relativePath, name);
-        notify("Folder created.", "success");
+        notify(t("Folder created."), "success");
       } else if (prompt.entry) {
         await api.renameLibraryFolder(prompt.entry.rootId, prompt.entry.relativePath, name);
-        notify("Folder renamed. Indexed songs kept their library data.", "success");
+        notify(t("Folder renamed. Indexed songs kept their library data."), "success");
         await refreshLibrary();
       }
       setPrompt(null);
@@ -198,7 +199,7 @@ export function FoldersView({ folders, tracks, onOpenSettings }: Props) {
       await refreshLibrary();
       setDeleteTarget(null);
       setRevision((value) => value + 1);
-      notify(result.alreadyMissing ? "The missing folder was removed from Loavy." : "Folder moved to the Recycle Bin.", "success");
+      notify(result.alreadyMissing ? t("The missing folder was removed from Loavy.") : t("Folder moved to the Recycle Bin."), "success");
     } catch (error) {
       if (handle) await audioEngine.rollbackTrackRemoval(handle);
       notify(errorMessage(error), "error");
@@ -211,9 +212,9 @@ export function FoldersView({ folders, tracks, onOpenSettings }: Props) {
     return (
       <section className="emptyState">
         <span className="emptyStateIcon"><FolderOpen size={42} /></span>
-        <h2>No music folders yet</h2>
-        <p>Add a music folder in Settings, then scan it to start browsing.</p>
-        <button className="primaryAction" onClick={onOpenSettings}>Open Settings</button>
+        <h2>{t("No music folders yet")}</h2>
+        <p>{t("Add a music folder in Settings, then scan it to start browsing.")}</p>
+        <button className="primaryAction" onClick={onOpenSettings}>{t("Open Settings")}</button>
       </section>
     );
   }
@@ -222,20 +223,20 @@ export function FoldersView({ folders, tracks, onOpenSettings }: Props) {
     <section className="folderBrowser">
       <header className="folderToolbar">
         <div className="folderBreadcrumbs">
-          <button onClick={() => navigate(null)} title="Music folders"><Home size={16} /></button>
+          <button onClick={() => navigate(null)} title={t("Music folders")}><Home size={16} /></button>
           {breadcrumbs.map((crumb) => (
             <span key={crumb.relativePath || "root"}><ChevronRight size={14} /><button onClick={() => openBreadcrumb(crumb.relativePath)}>{crumb.label}</button></span>
           ))}
         </div>
         <div className="folderToolbarActions">
           <label className="folderContinueToggle">
-            <span><strong>Folder flow</strong><small>Continue into another folder</small></span>
-            <Switch checked={continueAcrossFolders} onChange={changeFolderContinuation} label="Continue playing into another folder" />
+            <span><strong>{t("Folder flow")}</strong><small>{t("Continue into another folder")}</small></span>
+            <Switch checked={continueAcrossFolders} onChange={changeFolderContinuation} label={t("Continue playing into another folder")} />
           </label>
-          {location && <button className="secondaryAction" onClick={() => setPrompt({ kind: "create" })}><FolderPlus size={16} /> New folder</button>}
-          {location && <button className="secondaryAction" onClick={() => void api.revealLibraryFolder(location.rootId, location.relativePath).catch((error) => notify(errorMessage(error), "error"))}><FolderOpen size={16} /> Open</button>}
-          {location && <button className="secondaryAction" onClick={() => queueFolder()} disabled={!folderTracks.length}><ListPlus size={16} /> Queue</button>}
-          {location && <button className="primaryAction" onClick={playFolder} disabled={!folderTracks.length} aria-label="Play folder"><Play size={16} fill="currentColor" /></button>}
+          {location && <button className="secondaryAction" onClick={() => setPrompt({ kind: "create" })}><FolderPlus size={16} /> {t("New folder")}</button>}
+          {location && <button className="secondaryAction" onClick={() => void api.revealLibraryFolder(location.rootId, location.relativePath).catch((error) => notify(errorMessage(error), "error"))}><FolderOpen size={16} /> {t("Open")}</button>}
+          {location && <button className="secondaryAction" onClick={() => queueFolder()} disabled={!folderTracks.length}><ListPlus size={16} /> {t("Queue")}</button>}
+          {location && <button className="primaryAction" onClick={playFolder} disabled={!folderTracks.length} aria-label={t("Play folder")}><Play size={16} fill="currentColor" /></button>}
         </div>
       </header>
 
@@ -245,7 +246,7 @@ export function FoldersView({ folders, tracks, onOpenSettings }: Props) {
             {folders.map((folder) => (
               <button className="folderCard" key={folder.id} onClick={() => openRoot(folder)}>
                 <span className="folderIcon"><Folder size={24} fill="currentColor" /></span>
-                <span><strong>{baseName(folder.path)}</strong><small>{tracks.filter((track) => isInside(track.path, folder.path)).length} indexed songs</small></span>
+                <span><strong>{baseName(folder.path)}</strong><small>{t("{0} indexed songs", tracks.filter((track) => isInside(track.path, folder.path)).length)}</small></span>
                 <ChevronRight size={18} />
               </button>
             ))}
@@ -257,38 +258,38 @@ export function FoldersView({ folders, tracks, onOpenSettings }: Props) {
                 <div className="folderCardWrap" key={entry.relativePath}>
                   <button className="folderCard" onClick={() => openEntry(entry)}>
                     <span className="folderIcon"><Folder size={24} fill="currentColor" /></span>
-                    <span><strong>{entry.name}</strong><small>{entry.indexedTrackCount} indexed songs</small></span>
+                    <span><strong>{entry.name}</strong><small>{t("{0} indexed songs", entry.indexedTrackCount)}</small></span>
                     <ChevronRight size={18} />
                   </button>
-                  <button className="folderCardMenu" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); setFolderMenu({ entry, point: { x: rect.right, y: rect.bottom } }); }} aria-label={`Actions for ${entry.name}`}><MoreHorizontal size={17} /></button>
+                  <button className="folderCardMenu" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); setFolderMenu({ entry, point: { x: rect.right, y: rect.bottom } }); }} aria-label={t("Actions for {0}", entry.name)}><MoreHorizontal size={17} /></button>
                 </div>
               ))}
             </div>
             {directTracks.length > 0 && (
               <div className="folderSongs">
-                <div className="folderSectionTitle"><Rows3 size={16} /><span>Songs in this folder</span><strong>{directTracks.length}</strong></div>
+                <div className="folderSectionTitle"><Rows3 size={16} /><span>{t("Songs in this folder")}</span><strong>{directTracks.length}</strong></div>
                 <VirtualSongList tracks={directTracks} playbackQueue={continueAcrossFolders ? continuationQueue : directTracks} />
               </div>
             )}
-            {!loading && !visibleListing?.folders.length && !directTracks.length && <section className="emptyState compactEmpty"><FolderOpen size={36} /><h2>This folder is empty</h2><p>Create a subfolder or add music here, then scan your library.</p></section>}
+            {!loading && !visibleListing?.folders.length && !directTracks.length && <section className="emptyState compactEmpty"><FolderOpen size={36} /><h2>{t("This folder is empty")}</h2><p>{t("Create a subfolder or add music here, then scan your library.")}</p></section>}
           </>
         )}
       </div>
 
       {folderMenu && (
-        <ContextMenu point={folderMenu.point} label={`Actions for ${folderMenu.entry.name}`} onClose={() => setFolderMenu(null)}>
-          <MenuItem icon={<Play size={16} />} disabled={!folderMenu.entry.indexedTrackCount} onSelect={() => { const songs = tracks.filter((track) => isInside(parentPath(track.path), folderMenu.entry.path)); if (songs.length) void audioEngine.playTrack(songs[0], songs, 0); setFolderMenu(null); }}>Play folder</MenuItem>
-          <MenuItem icon={<ListPlus size={16} />} disabled={!folderMenu.entry.indexedTrackCount} onSelect={() => { queueFolder(folderMenu.entry.path); setFolderMenu(null); }}>Add folder to queue</MenuItem>
+        <ContextMenu point={folderMenu.point} label={t("Actions for {0}", folderMenu.entry.name)} onClose={() => setFolderMenu(null)}>
+          <MenuItem icon={<Play size={16} />} disabled={!folderMenu.entry.indexedTrackCount} onSelect={() => { const songs = tracks.filter((track) => isInside(parentPath(track.path), folderMenu.entry.path)); if (songs.length) void audioEngine.playTrack(songs[0], songs, 0); setFolderMenu(null); }}>{t("Play folder")}</MenuItem>
+          <MenuItem icon={<ListPlus size={16} />} disabled={!folderMenu.entry.indexedTrackCount} onSelect={() => { queueFolder(folderMenu.entry.path); setFolderMenu(null); }}>{t("Add folder to queue")}</MenuItem>
           <MenuSeparator />
-          <MenuItem icon={<FolderOpen size={16} />} onSelect={() => { void api.revealLibraryFolder(folderMenu.entry.rootId, folderMenu.entry.relativePath).catch((error) => notify(errorMessage(error), "error")); setFolderMenu(null); }}>Open in File Explorer</MenuItem>
-          <MenuItem icon={<Pencil size={16} />} onSelect={() => { setPrompt({ kind: "rename", entry: folderMenu.entry }); setFolderMenu(null); }}>Rename folder</MenuItem>
+          <MenuItem icon={<FolderOpen size={16} />} onSelect={() => { void api.revealLibraryFolder(folderMenu.entry.rootId, folderMenu.entry.relativePath).catch((error) => notify(errorMessage(error), "error")); setFolderMenu(null); }}>{t("Open in File Explorer")}</MenuItem>
+          <MenuItem icon={<Pencil size={16} />} onSelect={() => { setPrompt({ kind: "rename", entry: folderMenu.entry }); setFolderMenu(null); }}>{t("Rename folder")}</MenuItem>
           <MenuSeparator />
-          <MenuItem danger icon={<Trash2 size={16} />} onSelect={() => void inspectDelete(folderMenu.entry)}>Move folder to Recycle Bin</MenuItem>
+          <MenuItem danger icon={<Trash2 size={16} />} onSelect={() => void inspectDelete(folderMenu.entry)}>{t("Move folder to Recycle Bin")}</MenuItem>
         </ContextMenu>
       )}
 
-      {prompt && <PromptDialog title={prompt.kind === "create" ? "Create folder" : "Rename folder"} description="Folder names are validated for Windows and cannot leave your configured music root." label="Folder name" initialValue={prompt.entry?.name || ""} submitLabel={prompt.kind === "create" ? "Create folder" : "Rename folder"} busy={busy} validate={validateWindowsFolderName} onSubmit={(value) => void createOrRename(value)} onClose={() => setPrompt(null)} />}
-      {deleteTarget && <ConfirmDialog title={`Move “${deleteTarget.entry.name}” to the Recycle Bin?`} description="The folder and its contents will be removed from Loavy. You can restore them from the Windows Recycle Bin." detail={<><strong>{deleteTarget.inspection.indexedTrackCount} indexed songs</strong><span>{deleteTarget.inspection.descendantFolderCount} nested folders</span><code>{deleteTarget.inspection.path}</code></>} confirmLabel="Move to Recycle Bin" danger busy={busy} onConfirm={() => void deleteFolder()} onClose={() => setDeleteTarget(null)} />}
+      {prompt && <PromptDialog title={prompt.kind === "create" ? t("Create folder") : t("Rename folder")} description={t("Folder names are validated for Windows and cannot leave your configured music root.")} label={t("Folder name")} initialValue={prompt.entry?.name || ""} submitLabel={prompt.kind === "create" ? t("Create folder") : t("Rename folder")} busy={busy} validate={validateWindowsFolderName} onSubmit={(value) => void createOrRename(value)} onClose={() => setPrompt(null)} />}
+      {deleteTarget && <ConfirmDialog title={t("Move “{0}” to the Recycle Bin?", deleteTarget.entry.name)} description={t("The folder and its contents will be removed from Loavy. You can restore them from the Windows Recycle Bin.")} detail={<><strong>{t("{0} indexed songs", deleteTarget.inspection.indexedTrackCount)}</strong><span>{t("{0} nested folders", deleteTarget.inspection.descendantFolderCount)}</span><code>{deleteTarget.inspection.path}</code></>} confirmLabel={t("Move to Recycle Bin")} danger busy={busy} onConfirm={() => void deleteFolder()} onClose={() => setDeleteTarget(null)} />}
     </section>
   );
 }

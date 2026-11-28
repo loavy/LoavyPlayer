@@ -19,6 +19,7 @@ import { errorMessage, useLibraryActions } from "../lib/LibraryContext";
 import { ConfirmDialog } from "./OverlayDialogs";
 import { ContextMenu, MenuItem, MenuSeparator, type MenuPoint } from "./ContextMenu";
 import { PlaylistPicker } from "./PlaylistPicker";
+import { t } from "../lib/i18n";
 
 export type SongContextMenuProps = {
   track: Track;
@@ -78,9 +79,9 @@ export function SongContextMenu({
   async function toggleFavorite() {
     try {
       const favorite = await toggleAudioTrackFavorite(track.id, track.favorite);
-      notify(favorite ? `Added “${title}” to Favorites.` : `Removed “${title}” from Favorites.`, "success");
+      notify(favorite ? t("Added “{0}” to Favorites.", title) : t("Removed “{0}” from Favorites.", title), "success");
     } catch (error) {
-      notify(`Could not update Favorites: ${errorMessage(error)}`, "error");
+      notify(t("Could not update Favorites: {0}", errorMessage(error)), "error");
     }
   }
 
@@ -88,7 +89,7 @@ export function SongContextMenu({
     try {
       await api.revealTrack(track.id);
     } catch (error) {
-      notify(`Could not show “${title}” in File Explorer: ${errorMessage(error)}`, "error");
+      notify(t("Could not show “{0}” in File Explorer: {1}", title, errorMessage(error)), "error");
     }
   }
 
@@ -98,7 +99,7 @@ export function SongContextMenu({
     try {
       removal = audioEngine.prepareTrackRemoval(track);
     } catch (error) {
-      notify(`Could not prepare “${title}” for deletion: ${errorMessage(error)}`, "error");
+      notify(t("Could not prepare “{0}” for deletion: {1}", title, errorMessage(error)), "error");
       setDeleting(false);
       return;
     }
@@ -116,7 +117,7 @@ export function SongContextMenu({
           rollbackMessage = ` Playback state also could not be restored: ${errorMessage(rollbackError)}`;
         }
       }
-      notify(`Could not move “${title}” to the Recycle Bin: ${errorMessage(error)}${rollbackMessage}`, "error");
+      notify(t("Could not move “{0}” to the Recycle Bin: {1}{2}", title, errorMessage(error), rollbackMessage), "error");
       setDeleting(false);
       return;
     }
@@ -133,8 +134,8 @@ export function SongContextMenu({
 
     notify(
       result.alreadyMissing
-        ? `“${title}” was already missing and has been removed from Loavy.`
-        : `Moved “${title}” to the Recycle Bin.`,
+        ? t("“{0}” was already missing and has been removed from Loavy.", title)
+        : t("Moved “{0}” to the Recycle Bin.", title),
       "success"
     );
     if (queueWarning) notify(queueWarning, "error");
@@ -148,15 +149,15 @@ export function SongContextMenu({
   if (showDeleteConfirmation) {
     return (
       <ConfirmDialog
-        title="Delete song from disk?"
-        description="The audio file will be removed from Loavy and moved to the Windows Recycle Bin."
+        title={t("Delete song from disk?")}
+        description={t("The audio file will be removed from Loavy and moved to the Windows Recycle Bin.")}
         detail={(
           <div className="songDeleteDetail">
             <strong>{title}</strong>
             <span className="songDeletePath">{track.path}</span>
           </div>
         )}
-        confirmLabel="Move to Recycle Bin"
+        confirmLabel={t("Move to Recycle Bin")}
         busy={deleting}
         danger
         onConfirm={() => void deleteTrack()}
@@ -166,20 +167,20 @@ export function SongContextMenu({
   }
 
   return (
-    <ContextMenu point={point} label={`Actions for ${title}`} onClose={onClose}>
-      <MenuItem icon={<Play size={17} />} onSelect={play}>Play</MenuItem>
-      <MenuItem icon={<SkipForward size={17} />} onSelect={playNext}>Play next</MenuItem>
-      <MenuItem icon={<ListPlus size={17} />} onSelect={addToQueue}>Add to queue</MenuItem>
+    <ContextMenu point={point} label={t("Actions for {0}", title)} onClose={onClose}>
+      <MenuItem icon={<Play size={17} />} onSelect={play}>{t("Play")}</MenuItem>
+      <MenuItem icon={<SkipForward size={17} />} onSelect={playNext}>{t("Play next")}</MenuItem>
+      <MenuItem icon={<ListPlus size={17} />} onSelect={addToQueue}>{t("Add to queue")}</MenuItem>
 
       {localTrack && <MenuSeparator />}
       {localTrack && (
         <MenuItem icon={<ListMusic size={17} />} onSelect={() => setShowPlaylistPicker(true)}>
-          Add to playlist…
+          {t("Add to playlist…")}
         </MenuItem>
       )}
       {localTrack && (
         <MenuItem icon={<Heart size={17} fill={track.favorite ? "currentColor" : "none"} />} onSelect={() => closeThen(toggleFavorite)}>
-          {track.favorite ? "Remove from Favorites" : "Add to Favorites"}
+          {track.favorite ? t("Remove from Favorites") : t("Add to Favorites")}
         </MenuItem>
       )}
 
@@ -189,7 +190,7 @@ export function SongContextMenu({
           openArtist(artist);
           onNavigate?.();
         })}>
-          Go to artist
+          {t("Go to artist")}
         </MenuItem>
       )}
       {album && (
@@ -197,19 +198,19 @@ export function SongContextMenu({
           openAlbum(album);
           onNavigate?.();
         })}>
-          Go to album
+          {t("Go to album")}
         </MenuItem>
       )}
 
       {localTrack && <MenuSeparator />}
       {localTrack && (
         <MenuItem icon={<FolderOpen size={17} />} onSelect={() => closeThen(revealTrack)}>
-          Show in File Explorer
+          {t("Show in File Explorer")}
         </MenuItem>
       )}
       {localTrack && (
         <MenuItem danger icon={<Trash2 size={17} />} onSelect={() => setShowDeleteConfirmation(true)}>
-          Delete song from disk…
+          {t("Delete song from disk…")}
         </MenuItem>
       )}
     </ContextMenu>
