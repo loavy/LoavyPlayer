@@ -1,4 +1,4 @@
-import { Check, ChevronRight, ClipboardPaste, Copy, Crown, ExternalLink, Eye, EyeOff, FolderOpen, Headphones, ListMusic, Lock, LogOut, Network, Pause, Play, Quote, Radio, Radar, RefreshCw, ShieldCheck, Signal, Square, UserX, UsersRound, Volume2, Wifi, X } from "lucide-react";
+import { Check, ChevronRight, ClipboardPaste, Copy, Crown, ExternalLink, Eye, EyeOff, FolderOpen, Headphones, ListMusic, Lock, LogOut, Network, Pause, Play, Quote, Radio, Radar, RefreshCw, ShieldCheck, Signal, Square, UserX, UsersRound, Volume2, Wifi, X, Youtube } from "lucide-react";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "../lib/api";
@@ -12,6 +12,9 @@ import { audioEngine } from "../lib/audioEngine";
 import { navigation } from "../lib/navigation";
 import type { DiscoveredRoom, RoomClientStatus, RoomJoinResult, RoomStatus, RoomUser } from "../types";
 import { t } from "../lib/i18n";
+import { spotify, useSpotify } from "../lib/spotify";
+import { isYtMusicTrack } from "../lib/ytmusic";
+import { useYtWeb } from "../lib/ytWeb";
 
 type Props = {
   onError: (message: string | null) => void;
@@ -245,12 +248,29 @@ export function RoomView({ onError }: Props) {
     ? [{ key: "host", name: t("You"), detail: t("Hosting"), role: "host" }, ...(status?.users || []).map((user) => ({ key: `guest-${user.id}`, name: user.displayName, detail: t("Joined {0}", new Date(user.joinedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })), role: "guest" as const }))]
     : connected ? [{ key: "host", name: t("Host"), detail: clientStatus?.host || t("Host"), role: "host" }, { key: "you", name: clientStatus?.displayName || t("You"), detail: t("You"), role: "you" }] : [];
   const addresses = status?.running ? (status.networkAddresses.length ? status.networkAddresses : status.shareAddr && status.port ? [{ interfaceName: "LAN/VPN", address: status.shareAddr, joinAddress: status.localJoin || `${status.shareAddr}:${status.port}` }] : []) : [];
+  // What the Jam hears: the host's Spotify, or a song in Loavy's player.
+  const sp = useSpotify();
+  const web = useYtWeb();
+  // The host's YouTube Music window, when that is what the Jam hears.
+  const webNow = live && hosting && !audio.playing && web.now && (web.now.playing || !sp.playback?.is_playing) ? web.now : null;
+  const spotifyItem = live && !webNow && sp.active && !audio.playing ? sp.playback?.item ?? null : null;
+  const nowTitle = webNow ? webNow.title : spotifyItem ? spotifyItem.name : audio.current ? displayTrackTitle(audio.current) : null;
+  const nowArtist = webNow ? webNow.artist : spotifyItem ? spotifyItem.artists.map((artist) => artist.name).join(", ") : audio.current ? displayArtist(audio.current.artist) : null;
+  const nowCover = webNow ? webNow.cover : spotifyItem ? spotifyItem.album?.images[0]?.url ?? null : audio.current?.coverPath;
+  const nowAlbum = webNow ? webNow.album || undefined : spotifyItem ? spotifyItem.album?.name : audio.current?.album || undefined;
+  const nowPlaying = webNow ? webNow.playing : spotifyItem ? !!sp.playback?.is_playing : audio.playing;
+  const nowSource = webNow ? t("YouTube Music (web)") : spotifyItem ? t("Spotify") : audio.current && isYtMusicTrack(audio.current) ? t("YouTube Music") : audio.current ? hosting ? t("Your library") : t("Host's library") : null;
+  const toggleJam = () => {
+    if (webNow) void api.ytwebControl(webNow.playing ? "pause" : "play").catch(() => undefined);
+    else if (spotifyItem) void spotify.toggle();
+    else void audioEngine.toggle();
+  };
   const pillState = statusError ? "stale" : live ? "live" : "idle";
   const pillText = statusError ? t("Status needs a refresh") : hosting ? t("Hosting a Jam") : connected ? t("Connected to a Jam") : status && clientStatus ? t("Ready to connect") : t("Checking your connection");
   const pill = <div className="jamConnectionPill" data-state={pillState}><span />{pillText}</div>;
 
   return (
-    <section className="jamView jamRoom" data-mode={mode} data-hosting={hosting} data-connected={connected} data-playing={live && audio.playing} aria-busy={busy}>
+    <section className="jamView jamRoom" data-mode={mode} data-hosting={hosting} data-connected={connected} data-playing={live && nowPlaying} aria-busy={busy}>
       {!live && <header className="jamRoomHeader">
         <div className="jamRoomTitle">
           <h2>{t("Listen together")}</h2>
@@ -263,24 +283,27 @@ export function RoomView({ onError }: Props) {
       {feedback && <div className="jamNotice" role="status"><Check size={15} /><span>{feedback}</span></div>}
       {statusError && <div className="jamNotice error" role="status"><span>{t("Couldn't refresh room status. {0}", live ? t("Showing the last known session.") : t("Check your connection and retry."))}</span><button className="secondaryAction" disabled={busy} onClick={() => void action(() => refresh(true), t("Refreshing"))}>{t("Refresh status")}</button></div>}
 
+      {live && hosting && web.open && !web.readable && <div className="jamNotice error" role="status"><span>{t("This Jam can't follow the YouTube Music window on this computer. Play the songs in Loavy's YouTube Music tab instead, and everyone will hear them.")}</span></div>}
       {live && <section className="jamStage" aria-label={t("Live Jam")}>
-        <div className="jamStageBackdrop" aria-hidden="true"><Cover path={audio.current?.coverPath} title={audio.current?.album || undefined} size="lg" /></div>
+        <div className="jamStageBackdrop" aria-hidden="true"><Cover path={nowCover} title={nowAlbum} size="lg" /></div>
         <div className="jamRecordWrap" aria-hidden="true">
-          <div className="jamRecord"><div className="jamRecordLabel"><Cover path={audio.current?.coverPath} title={audio.current?.album || undefined} size="md" /></div></div>
-          <div className="jamSleeve"><Cover path={audio.current?.coverPath} title={audio.current?.album || undefined} size="lg" /></div>
+          <div className="jamRecord"><div className="jamRecordLabel"><Cover path={nowCover} title={nowAlbum} size="md" /></div></div>
+          <div className="jamSleeve"><Cover path={nowCover} title={nowAlbum} size="lg" /></div>
         </div>
         <div className="jamStageInfo">
           <div className="jamStageTop"><span className="jamLiveBadge"><span className="jamEq" aria-hidden="true"><i /><i /><i /></span>{t("Live")}</span>{pill}</div>
           <h2 className="jamStageName">{sessionName}</h2>
           <p className="jamStageRole">{hosting ? <><Crown size={14} />{t("You're hosting. Everyone hears what you play.")}</> : <><Headphones size={14} />{t("Listening as")} {clientStatus?.displayName}{t(", hosted from")} {clientStatus?.host}</>}</p>
           <div className="jamNowPlaying">
-            <small>{audio.current ? audio.playing ? t("Playing for everyone") : t("Paused for everyone") : t("Nothing playing yet")}</small>
-            <strong>{audio.current ? displayTrackTitle(audio.current) : hosting ? t("Pick a song to start the Jam.") : t("Waiting for the host to press play.")}</strong>
-            {audio.current && <span>{displayArtist(audio.current.artist)}</span>}
+            <small>{nowTitle ? nowPlaying ? t("Playing for everyone") : t("Paused for everyone") : t("Nothing playing yet")}{nowSource && <span className="jamSourceChip">{nowSource}</span>}</small>
+            <strong>{nowTitle ?? (hosting ? t("Pick a song to start the Jam.") : t("Waiting for the host to press play."))}</strong>
+            {nowArtist && <span>{nowArtist}</span>}
           </div>
           <div className="jamTransport">
-            {canControl && <button className="primaryAction" disabled={!audio.current || busy} aria-label={audio.playing ? t("Pause Jam playback") : t("Resume Jam playback")} onClick={() => void audioEngine.toggle()}>{audio.playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}{audio.playing ? t("Pause") : t("Play")}</button>}
+            {canControl && (hosting || !spotifyItem) && <button className="primaryAction" disabled={!nowTitle || busy} aria-label={nowPlaying ? t("Pause Jam playback") : t("Resume Jam playback")} onClick={toggleJam}>{nowPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}{nowPlaying ? t("Pause") : t("Play")}</button>}
             {canControl && <button className="secondaryAction" onClick={() => navigation.view("songs")}><ListMusic size={15} />{t("Choose music")}</button>}
+            {canControl && <button className="secondaryAction" onClick={() => navigation.view("ytmusic")}><Youtube size={15} />{t("YouTube Music")}</button>}
+            {hosting && sp.connected && <button className="secondaryAction" onClick={() => navigation.view("spotify")}><Radio size={15} />{t("Spotify")}</button>}
             <button className="secondaryAction" disabled={!audio.current} onClick={() => window.dispatchEvent(new CustomEvent("loavy:open-lyrics"))}><Quote size={15} />{t("Lyrics")}</button>
           </div>
         </div>
@@ -291,14 +314,14 @@ export function RoomView({ onError }: Props) {
         </div>
       </section>}
 
-      {!live && <SegmentedTabs id={tabsId} className="jamModeSwitch" label={t("Jam mode")} value={mode} onChange={value => { setMode(value); reportError(null); setJoinResult(null); }} panelId={`${tabsId}-${mode}-panel`} options={[{ value: "host", label: t("Start a Jam"), hint: t("Play from your library"), icon: <Radio size={18} />, panelId: `${tabsId}-host-panel` }, { value: "join", label: t("Join friends"), hint: t("Listen to someone's Jam"), icon: <UsersRound size={18} />, panelId: `${tabsId}-join-panel` }]} />}
+      {!live && <SegmentedTabs id={tabsId} className="jamModeSwitch" label={t("Jam mode")} value={mode} onChange={value => { setMode(value); reportError(null); setJoinResult(null); }} panelId={`${tabsId}-${mode}-panel`} options={[{ value: "host", label: t("Start a Jam"), hint: t("Library, YouTube Music or Spotify"), icon: <Radio size={18} />, panelId: `${tabsId}-host-panel` }, { value: "join", label: t("Join friends"), hint: t("Listen to someone's Jam"), icon: <UsersRound size={18} />, panelId: `${tabsId}-join-panel` }]} />}
 
       <div className={live ? "jamLiveGrid" : "jamSetupGrid"}>
         <form className="jamCard roomCreatePanel" id={`${tabsId}-host-panel`} role="tabpanel" aria-labelledby={`${tabsId}-host`} hidden={mode !== "host" || live} onSubmit={event => { event.preventDefault(); void createRoom(); }}>
           <header><span className="jamPanelIcon"><Radio size={18} /></span><div><h3>{t("Open your room")}</h3><p>{t("Name it, lock it, and share the invite.")}</p></div></header>
           <label className="field"><span>{t("Room name")}</span><input value={name} maxLength={48} onChange={(event) => setName(event.target.value)} /></label>
           <label className="field"><span>{t("Password")}</span><div className="jamPasswordInput"><Lock size={15} className="jamFieldIcon" /><input type={showHostPassword ? "text" : "password"} value={password} disabled={busy} autoComplete="off" placeholder={t("At least 4 characters")} onChange={(event) => setPassword(event.target.value)} /><button className="iconButton" type="button" aria-label={showHostPassword ? t("Hide Jam password") : t("Show Jam password")} aria-pressed={showHostPassword} onClick={() => setShowHostPassword(value => !value)}>{showHostPassword ? <EyeOff size={15} /> : <Eye size={15} />}</button></div><small className="roomFieldHint">{t("Send it separately from the invite.")}</small></label>
-          <label className="jamPermissionCard"><span className="jamPermissionIcon"><ListMusic size={17} /></span><span><strong>{t("Guests can pick songs")}</strong><small>{allowGuestControl ? t("Friends send songs from their own libraries.") : t("Only you choose what plays.")}</small></span><input type="checkbox" role="switch" className="jamSwitch" disabled={busy} checked={allowGuestControl} onChange={(event) => setAllowGuestControl(event.target.checked)} /></label>
+          <label className="jamPermissionCard"><span className="jamPermissionIcon"><ListMusic size={17} /></span><span><strong>{t("Guests can pick songs")}</strong><small>{allowGuestControl ? t("Friends send songs from their libraries or YouTube Music.") : t("Only you choose what plays.")}</small></span><input type="checkbox" role="switch" className="jamSwitch" disabled={busy} checked={allowGuestControl} onChange={(event) => setAllowGuestControl(event.target.checked)} /></label>
           {allowGuestControl && <label className="field"><span>{t("Save guest songs to")}</span><div className="roomPathPicker"><input value={guestSongDir} onChange={(event) => setGuestSongDir(event.target.value)} placeholder={t("Music")} /><button className="secondaryAction" onClick={() => void chooseGuestSongFolder()} type="button" title={t("Choose folder")}><FolderOpen size={15} />{t("Browse")}</button></div><small className="roomFieldHint">{t("A guest's song is copied here, then played and streamed to everyone.")}</small></label>}
           <details className="jamAdvanced"><summary>{t("Connection settings")}</summary><div className="jamFieldPair"><label className="field"><span>{t("Max guests")}</span><input type="number" min={1} max={32} value={maxUsers} onChange={(event) => setMaxUsers(Number(event.target.value))} /></label><label className="field"><span>{t("Port")}</span><input type="number" min={1024} max={65535} value={hostPort} onChange={(event) => setHostPort(Number(event.target.value))} /></label></div></details>
           <div className="settingsActions">
@@ -310,7 +333,7 @@ export function RoomView({ onError }: Props) {
           {connected ? <>
             <header><span className="jamPanelIcon"><Wifi size={18} /></span><div><h3>{t("You're in")}</h3><p>{t("{0} at {1}:{2}", clientStatus?.roomName, clientStatus?.host, clientStatus?.port)}</p></div></header>
             <ul className="jamGuestPerks">
-              <li><Radio size={15} /><span><strong>{clientStatus?.allowGuestControl ? t("Songs are shared") : t("The host leads")}</strong><small>{clientStatus?.allowGuestControl ? t("Pick songs from your library and everyone hears them.") : t("Play, pause and song changes follow the host.")}</small></span></li>
+              <li><Radio size={15} /><span><strong>{clientStatus?.allowGuestControl ? t("Songs are shared") : t("The host leads")}</strong><small>{clientStatus?.allowGuestControl ? t("Pick songs from your library or YouTube Music, and everyone hears them.") : t("Play, pause and song changes follow the host.")}</small></span></li>
               <li><Volume2 size={15} /><span><strong>{t("Your volume stays yours")}</strong><small>{t("Turn it up or down without changing it for anyone else.")}</small></span></li>
               <li><Quote size={15} /><span><strong>{t("Lyrics follow along")}</strong><small>{t("Open lyrics to sing along with the room.")}</small></span></li>
             </ul>

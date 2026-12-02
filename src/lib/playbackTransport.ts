@@ -47,11 +47,14 @@ export class PlaybackTransport extends EventTarget {
     }, 100);
     audioPreferences.subscribe(() => { this.cancelSuccessor(); this.dispatchEvent(new Event("preferenceschange")); });
   }
-  configure(track: Track) { this.track = track; this.decodeAllowed = !/^https?:\/\//i.test(track.path) && track.fileSize <= MAX_FILE_BYTES && (!track.durationMs || track.durationMs <= 900_000); }
+  configure(track: Track) { this.track = track; this.decodeAllowed = !/^(?:https?:\/\/|ytstream:)/i.test(track.path) && track.fileSize <= MAX_FILE_BYTES && (!track.durationMs || track.durationMs <= 900_000); }
   get src() { return this.sourceUrl; }
   set src(url: string) {
     this.release(); this.sourceUrl = url; this.offset = 0; this.bufferMode = false;
-    this.media = this.track && /^https?:/i.test(this.track.path) ? this.stream : this.local;
+    // Loavy's own YouTube Music stream allows the equalizer (it answers with
+    // CORS headers), so it plays through the local element like files do.
+    const loavyStream = this.track ? /^(?:https?:\/\/ytstream\.localhost|ytstream:)/i.test(this.track.path) : false;
+    this.media = this.track && /^https?:/i.test(this.track.path) && !loavyStream ? this.stream : this.local;
     this.media.src = url;
   }
   get paused() { return this.mode === "decoded" ? this.stopped : this.media.paused; }

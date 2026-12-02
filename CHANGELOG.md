@@ -1,5 +1,43 @@
 # Changelog
 
+## 13.6.0
+
+- **Clicked YouTube Music songs start right away.** Loavy no longer waits for the whole song to download: it plays from the first piece while the rest downloads in the background (to the cache, for replays and Jams). Seeking ahead works while it downloads too.
+- **New Web tab: YouTube Music on the web.** Opens music.youtube.com in a Loavy window, with your account, private playlists and everything the website does. Loavy follows what plays there: Jams share it (listeners hear the same song in Loavy, without ads), the Discord status shows it, and the website pauses when Loavy or Spotify starts playing (and the other way round). "Play in Loavy" continues the website's song in Loavy, ad-free. If this computer can't read the window, the Web tab and the Jam screen say so.
+- **New Sign in tab.** Bring all your playlists, private ones included, either with the sign-in of Loavy's YouTube Music window or with a token (the Cookie of a YouTube Music request, copied from any browser; the tab explains how). The token stays in memory unless you choose to remember it on this computer; Disconnect forgets it.
+- **Discord status, more reliable.** A cover address Discord can't use is dropped on its own, so the status keeps saying "Listening" instead of falling back to a plain one; YouTube Music songs always get a cover Discord accepts; the status no longer blinks off while the next song gets ready; and songs playing in the YouTube Music window show up too.
+
+## 13.5.1
+
+- **Scrolling fixed on the YouTube Music page.** Search results, Your playlists and playlist pages scroll again with the mouse wheel, trackpad or scrollbar; longer lists were cut off below the window.
+
+## 13.5.0
+
+- **YouTube Music starts much faster.** Loavy now fetches a song's audio straight from YouTube in one or two requests instead of starting yt-dlp each time (yt-dlp stays as the fallback, and its setup is reused for half an hour). Resting the pointer on a song for a moment starts fetching it, so the click plays almost at once. Playlists benefit the same way.
+- **Jams work with every source.**
+  - YouTube Music: the host's song is sent as a YouTube Music song, so listeners fetch it from YouTube themselves (fast, and the host's upload is spared). The host's copy is the fallback. Guests who can pick songs can send YouTube Music songs too, without uploading anything.
+  - Spotify: the host can now play Spotify during a Jam. Listeners with Spotify connected (Premium) follow in their own Spotify; everyone else hears the same song from YouTube Music, matched by title, artist and length.
+  - The Jam screen shows where the song comes from and has shortcuts to YouTube Music and (for the host) Spotify.
+- **New now-playing screen.** With lyrics, the song sits in a narrow column (cover, title, controls) and the lyrics fill the rest of the screen, larger and without a box. Without lyrics, a big cover sits beside the song with what plays next underneath. The background takes more colour from the cover.
+- **Move the window from the now-playing screen.** Its top bar drags the window (double-click maximizes), and the window buttons are there too when not in full screen.
+- **Finer volume.** The volume slider now follows how loudness is heard, so the lower half is usable for quiet listening instead of jumping from silent to loud. Your current volume is converted so it sounds the same. The mouse wheel over the slider changes it in small steps, and the tooltip shows the percentage.
+
+## 13.4.1
+
+- **Song covers in your Discord status.** Discord now shows the cover of the song you're playing instead of the app's picture. For songs from your folders, Loavy finds the same album's cover online (Deezer, then iTunes), because Discord only shows images from the web. Songs without artwork still show the app's picture.
+
+## 13.4.0
+
+- **Your YouTube Music playlists.** YouTube Music → Your playlists connects through the YouTube Music sign-in of a browser on this computer (Firefox works best) and lists every playlist in your account, Liked music included. Open one to play it, shuffle it, pin it, or save the whole playlist to your library. Public playlists also open from a link. The sign-in stays in memory only.
+- **Pin anything to the sidebar.** Songs (from your library or YouTube Music), playlists (yours or YouTube Music's) and albums can be pinned; they appear under Pinned in the sidebar. Pin from a song's menu, a song row on the YouTube Music page, or a playlist or album page. Albums pinned before stay pinned.
+- **Discord status fixes.** Loavy now reads exactly one answer per update from Discord (it could wait forever before), falls back step by step when Discord refuses newer fields, and Settings shows what Discord is showing or why it refused.
+
+## 13.3.0
+
+- **YouTube Music inside Loavy.** A new YouTube Music page searches the whole catalog and plays songs right in the app, with no ads: audio comes straight from YouTube through yt-dlp. Picking a song starts its YouTube Music radio, so similar songs keep playing (switch it off to play only the results). Songs can be played next, queued, or saved to your library through the downloader. The EQ, visualizer and mini player work with them too, and the next song is fetched early so it starts without a wait.
+- **Lyrics for YouTube Music songs.** Loavy looks for synced lyrics on LRCLIB first (with the word wave), then uses the lyrics YouTube Music shows. Find searches LRCLIB by hand.
+- **Discord status.** Settings → Discord status shows the song you're playing as "Listening to Loavy", with title, artist, time and (for YouTube Music) the cover and a "Listen on YouTube Music" button. It sits next to your other activities and never replaces your custom status; it clears when you pause. It needs a free Discord Application ID, explained step by step in Settings.
+
 ## 13.2.0
 
 - **Português (Brasil).** The whole interface is now available in Brazilian Portuguese as well as English (US): menus, buttons, messages, the downloader, Jams, lyrics and the mini player. Settings → Appearance → Language chooses Automatic (follows Windows), English or Português; the app reloads in the new language.

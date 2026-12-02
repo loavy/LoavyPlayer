@@ -2,6 +2,7 @@ import { FolderPlus, KeyRound, Paintbrush, RefreshCw, ShieldCheck, Sparkles, Tra
 import type { CSSProperties } from "react";
 import { Switch } from "../components/Switch";
 import { AudioSettingsPanel } from "../components/AudioSettingsPanel";
+import { DiscordSettingsPanel } from "../components/DiscordSettingsPanel";
 import type { FetcherDescriptor, MusicFolder, ScanProgress, ScanSummary } from "../types";
 import { languageSetting, locale, setLanguageSetting, t, type LanguageSetting } from "../lib/i18n";
 
@@ -290,6 +291,8 @@ export function SettingsView(props: Props) {
           </div>
         </div>
       </div>
+
+      <DiscordSettingsPanel />
 
       <div className="settingsPanel">
         <header><KeyRound size={19} /><h2>{t("Fetcher providers")}</h2></header>

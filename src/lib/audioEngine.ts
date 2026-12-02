@@ -1,7 +1,11 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { RepeatMode, RoomPlaybackState, Track } from "../types";
 import { PlaybackTransport } from "./playbackTransport";
-import { t } from "./i18n";
+import { t, tMessage } from "./i18n";
+import { isYtMusicPath, prefetchYtStream, resolveYtStream, ytVideoId } from "./ytmusic";
+
+/** A YouTube Music song that could not be fetched. */
+class StreamFetchError extends Error {}
 
 type Listener = () => void;
 type TrackInput = Track | readonly Track[];
@@ -22,6 +26,8 @@ export type AudioSnapshot = {
   queueIndex: number;
   upNext: readonly Track[];
   localControlBlocked: boolean;
+  /** A YouTube Music song is being fetched before it can play. */
+  preparing: boolean;
   error: string | null;
 };
 
@@ -76,7 +82,8 @@ const SESSION_VERSION = 1 as const;
 export const AUDIO_SESSION_STORAGE_KEY = "loavy.playbackSession";
 const LEGACY_LAST_TRACK_KEY = "loavy.lastTrackPath";
 const VOLUME_STORAGE_KEY = "loavy.volume";
-const DEFAULT_VOLUME = 0.82;
+const VOLUME_SCALE_KEY = "loavy.volumeScale";
+const DEFAULT_VOLUME = 0.8;
 const SESSION_WRITE_INTERVAL_MS = 5_000;
 const SEEK_WRITE_DEBOUNCE_MS = 700;
 const MAX_PERSISTED_QUEUE_LENGTH = 20_000;
@@ -118,9 +125,12 @@ class AudioEngine {
   position = 0;
   volume = readStoredVolume();
   error: string | null = null;
+  preparing = false;
+  private sourceReady: Promise<void> = Promise.resolve();
+  private prefetched = new Set<string>();
 
   constructor() {
-    this.audio.volume = this.volume;
+    this.audio.volume = perceptualGain(this.volume);
     this.audio.addEventListener("preferenceschange", () => this.prepareSuccessor());
     this.audio.addEventListener("transition", (event) => {
       const next = this.preparedAdvance;
@@ -223,6 +233,7 @@ class AudioEngine {
       queueIndex: this.index,
       upNext: this.cachedSnapshotUpNext,
       localControlBlocked: this.localControlBlocked,
+      preparing: this.preparing,
       error: this.error
     };
     return this.cachedSnapshot;
@@ -280,7 +291,7 @@ class AudioEngine {
       this.shuffle = stored.shuffle;
       this.playlistKey = stored.playlistKey || null;
       this.repeat = stored.repeat;
-      this.applyVolume(stored.volume);
+      // The volume is kept on its own (loavy.volume), already read at start.
     }
 
     if (!current) {
@@ -450,6 +461,15 @@ class AudioEngine {
     this.emit();
     // No local-playback event here: Room synchronization must not echo to the host.
     return success;
+  }
+
+  /** Room: another player (the listener's Spotify) carries the Jam now, so
+   * this one rests. Works even when guests can't control playback. */
+  pauseForRoom() {
+    if (this.audio.paused && !this.playing) return;
+    this.audio.pause();
+    this.playing = false;
+    this.emit();
   }
 
   async toggle(): Promise<boolean> {
@@ -1075,6 +1095,31 @@ class AudioEngine {
     this.startedForSource = startedForSource;
     this.sourceReleased = false;
 
+    if (isYtMusicPath(track.path)) {
+      // YouTube Music songs are fetched first, then play from this computer.
+      const generation = this.loadGeneration;
+      this.preparing = true;
+      this.sourceReady = resolveYtStream(ytVideoId(track.path)).then((path) => {
+        if (generation !== this.loadGeneration) return;
+        this.preparing = false;
+        this.audio.configure({ ...track, path });
+        this.audio.src = audioSource(path);
+        this.audio.load();
+        this.applyPendingSeek();
+        this.emit();
+      }, (error: unknown) => {
+        if (generation === this.loadGeneration) {
+          this.preparing = false;
+          this.emit();
+        }
+        throw new StreamFetchError(tMessage(errorMessage(error)));
+      });
+      this.sourceReady.catch(() => undefined);
+      this.emit();
+      return;
+    }
+    this.preparing = false;
+    this.sourceReady = Promise.resolve();
     try {
       this.audio.configure(track);
       this.audio.src = audioSource(track.path);
@@ -1093,6 +1138,8 @@ class AudioEngine {
   ): Promise<boolean> {
     if (!this.current || generation !== this.loadGeneration) return false;
     try {
+      await this.sourceReady;
+      if (generation !== this.loadGeneration || !this.current) return false;
       await this.audio.play();
       if (generation !== this.loadGeneration || !this.current) return false;
       this.playing = !this.audio.paused;
@@ -1108,6 +1155,10 @@ class AudioEngine {
       if (generation !== this.loadGeneration) return false;
       this.playing = false;
       this.reportPlaybackError(t("Could not play this track: {0}", errorMessage(error)));
+      if (error instanceof StreamFetchError && this.index + 1 < this.queue.length) {
+        // Keep a YouTube Music radio going when one song is unavailable.
+        window.setTimeout(() => { if (generation === this.loadGeneration && !this.playing) void this.next(); }, 1800);
+      }
       return false;
     }
   }
@@ -1143,7 +1194,7 @@ class AudioEngine {
   }
 
   private applyPendingSeek(): boolean {
-    if (this.pendingSeekMs === null || this.sourceReleased) return false;
+    if (this.pendingSeekMs === null || this.sourceReleased || this.preparing) return false;
     const targetMs = clampPosition(this.pendingSeekMs, this.duration || this.current?.durationMs);
     if (targetMs === 0 && this.audio.readyState === 0) {
       this.position = 0;
@@ -1172,10 +1223,10 @@ class AudioEngine {
     const nextVolume = clampVolume(volume, DEFAULT_VOLUME);
     this.volume = nextVolume;
     try {
-      this.audio.volume = nextVolume;
+      this.audio.volume = perceptualGain(nextVolume);
     } catch {
       this.volume = DEFAULT_VOLUME;
-      this.audio.volume = DEFAULT_VOLUME;
+      this.audio.volume = perceptualGain(DEFAULT_VOLUME);
     }
     safeStorageSet(VOLUME_STORAGE_KEY, String(this.volume));
   }
@@ -1234,6 +1285,16 @@ class AudioEngine {
     }
     const track = queue[index];
     if (!track) return;
+    if (isYtMusicPath(track.path)) {
+      // Fetch the next YouTube Music song early so it starts without a wait.
+      const videoId = ytVideoId(track.path);
+      if (!this.prefetched.has(videoId)) {
+        if (this.prefetched.size > 200) this.prefetched.clear();
+        this.prefetched.add(videoId);
+        prefetchYtStream(videoId);
+      }
+      this.preparedAdvance = null; this.audio.prepare(null, "", false); return;
+    }
     const key = `${index}:${track.id}:${track.path}`;
     this.preparedAdvance = { key, track, index, queue, originQueue: this.queue, fromIndex: this.index };
     this.audio.prepare(track, key, this.repeat !== "one");
@@ -1283,8 +1344,11 @@ class AudioEngine {
         durationMs: Math.round(this.duration || this.current.durationMs || 0) || null,
         positionMs: Math.round(this.position),
         playing: this.playing,
-        hostTimestampMs: Date.now()
-      }
+        hostTimestampMs: Date.now(),
+        ...(isYtMusicPath(this.current.path)
+          ? { source: "ytmusic", videoId: ytVideoId(this.current) }
+          : { source: "local" })
+      } satisfies RoomPlaybackState
     }));
   }
 }
@@ -1300,7 +1364,7 @@ function isPersistableTrack(track: Track) {
 }
 
 function isRemotePath(path: string) {
-  return /^(?:https?:|blob:|data:)/i.test(path.trim());
+  return /^(?:https?:|blob:|data:|ytstream:)/i.test(path.trim());
 }
 
 function audioSource(path: string) {
@@ -1493,7 +1557,23 @@ function readStoredSession(): StoredPlaybackSession | null {
 
 function readStoredVolume() {
   const raw = safeStorageGet(VOLUME_STORAGE_KEY);
-  return clampVolume(raw === null ? DEFAULT_VOLUME : Number(raw), DEFAULT_VOLUME);
+  let volume = clampVolume(raw === null ? DEFAULT_VOLUME : Number(raw), DEFAULT_VOLUME);
+  if (safeStorageGet(VOLUME_SCALE_KEY) !== "perceptual") {
+    // Before 13.5 the slider set loudness directly; keep the same loudness.
+    if (raw !== null) volume = clampVolume(Math.cbrt(volume), DEFAULT_VOLUME);
+    safeStorageSet(VOLUME_SCALE_KEY, "perceptual");
+    safeStorageSet(VOLUME_STORAGE_KEY, String(volume));
+  }
+  return volume;
+}
+
+/**
+ * Ears hear loudness on a log scale, so the slider follows a cubic curve:
+ * the lower half of the slider gives fine control over quiet listening.
+ */
+export function perceptualGain(position: number) {
+  const clamped = Math.min(1, Math.max(0, Number.isFinite(position) ? position : 0));
+  return clamped ** 3;
 }
 
 function safeStorageGet(key: string) {

@@ -1,4 +1,4 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { mediaSrc } from "../lib/media";
 import { Music } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { t } from "../lib/i18n";
@@ -13,7 +13,7 @@ export function Cover({ path, title, size = "md" }: Props) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [path]);
   if (path && !failed) {
-    return <img className={`cover ${size}`} src={convertFileSrc(path)} alt={title || t("Album cover")} loading="lazy" decoding="async" onError={() => setFailed(true)} />;
+    return <img className={`cover ${size}`} src={mediaSrc(path)} referrerPolicy="no-referrer" alt={title || t("Album cover")} loading="lazy" decoding="async" onError={() => setFailed(true)} />;
   }
 
   return (

@@ -1080,6 +1080,243 @@ pub(super) fn parse_search_results(
         .collect()
 }
 
+/// Reads the browser's cookies through yt-dlp into a temporary cookie file and
+/// returns its contents. The file is deleted right away.
+pub(super) async fn export_browser_cookies(app_data_dir: &Path, browser: &str) -> Result<String> {
+    let cancel = AtomicBool::new(false);
+    let mut ignore_progress = |_progress: DownloadProgress| {};
+    let executable =
+        ensure_yt_dlp(app_data_dir, &cancel, &mut ignore_progress, UpdatePolicy::Auto).await?;
+    let tools_dir = app_data_dir.join("tools");
+    let cache_dir = tools_dir.join("yt-dlp-cache");
+    tokio::fs::create_dir_all(&cache_dir)
+        .await
+        .context("Could not create the yt-dlp cache folder.")?;
+    let tools = YtDlpTools {
+        executable,
+        ffmpeg: PathBuf::new(),
+        js_runtime: None,
+        cache_dir,
+        cookies_from_browser: Some(browser.to_string()),
+    };
+    let jar = tools_dir.join(format!(
+        "session-{}-{}.txt",
+        std::process::id(),
+        NEXT_STAGING_ID.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut command = tools.base_command(true);
+    command
+        .args([
+            "--flat-playlist",
+            "--skip-download",
+            "--playlist-end",
+            "1",
+            "--no-warnings",
+            "--socket-timeout",
+            "20",
+            "--cookies",
+        ])
+        .arg(&jar)
+        .arg("https://music.youtube.com/playlist?list=LM");
+    let child = command.spawn().context("Could not start yt-dlp.")?;
+    let output = tokio::time::timeout(Duration::from_secs(90), child.wait_with_output()).await;
+    let contents = tokio::fs::read_to_string(&jar).await;
+    let _ = tokio::fs::remove_file(&jar).await;
+    let output = output
+        .context("Reading the browser sign-in took too long.")?
+        .context("Could not finish yt-dlp.")?;
+    match contents {
+        Ok(text) if text.contains("youtube.com") => Ok(text),
+        _ => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            bail!(
+                "{}",
+                useful_error(&stderr, "Could not read the YouTube sign-in from this browser.")
+            )
+        }
+    }
+}
+
+const STREAM_TOOLS_LIFETIME: Duration = Duration::from_secs(30 * 60);
+
+type PreparedTools = Option<(std::time::Instant, YtDlpTools)>;
+
+fn stream_tools_slot() -> &'static std::sync::Mutex<PreparedTools> {
+    static SLOT: std::sync::OnceLock<std::sync::Mutex<PreparedTools>> = std::sync::OnceLock::new();
+    SLOT.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+fn cached_stream_tools(cookies_from_browser: Option<&str>) -> Option<YtDlpTools> {
+    let slot = stream_tools_slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (prepared_at, tools) = slot.as_ref()?;
+    let usable = prepared_at.elapsed() < STREAM_TOOLS_LIFETIME
+        && tools.cookies_from_browser.as_deref() == cookies_from_browser
+        && tools.executable.is_file();
+    let tools = usable.then(|| tools.clone());
+    tools
+}
+
+fn remember_stream_tools(tools: &YtDlpTools) {
+    *stream_tools_slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+        Some((std::time::Instant::now(), tools.clone()));
+}
+
+/// Saves one YouTube Music song's audio, as YouTube serves it (no
+/// conversion), into `cache_dir` so Loavy can play it right away.
+pub(super) async fn fetch_stream_audio(
+    app_data_dir: &Path,
+    video_id: &str,
+    cache_dir: &Path,
+    cookies_from_browser: Option<&str>,
+) -> Result<PathBuf> {
+    let cancel = AtomicBool::new(false);
+    let mut ignore_progress = |_progress: DownloadProgress| {};
+    // Preparing the tools checks for updates and can take seconds, so the
+    // result is kept for a while: songs played one after another start sooner.
+    let mut tools = match cached_stream_tools(cookies_from_browser) {
+        Some(tools) => tools,
+        None => {
+            let tools = prepare_tools(
+                app_data_dir,
+                &cancel,
+                &mut ignore_progress,
+                DownloadSource::Web,
+                true,
+                cookies_from_browser,
+            )
+            .await?;
+            remember_stream_tools(&tools);
+            tools
+        }
+    };
+    let url = format!("https://music.youtube.com/watch?v={video_id}");
+    let mut strategy = ClientStrategy::Default;
+    let mut use_cookies = false;
+    let mut updated = false;
+    let mut attempt = 0u8;
+    loop {
+        let (path, stderr, exit_code) =
+            run_stream_job(&tools, &url, video_id, cache_dir, strategy, use_cookies).await?;
+        if let Some(path) = path {
+            return Ok(path);
+        }
+        let reason = retry_reason(&stderr);
+        let can_retry = attempt < 3
+            && match reason {
+                Some(RetryReason::Network) => true,
+                Some(RetryReason::Cookies) => use_cookies,
+                Some(RetryReason::Stale) => !updated || strategy == ClientStrategy::Default,
+                Some(RetryReason::BotCheck) => {
+                    strategy == ClientStrategy::Default
+                        || (!use_cookies && tools.cookies_from_browser.is_some())
+                }
+                None => strategy == ClientStrategy::Default,
+            };
+        if !can_retry {
+            return Err(ProcessFailure {
+                summary: useful_error(&stderr, "YouTube Music did not send this song."),
+                exit_code,
+                stderr,
+            }
+            .into());
+        }
+        match reason {
+            Some(RetryReason::Network) => {
+                tokio::time::sleep(Duration::from_secs(1 + u64::from(attempt))).await;
+            }
+            Some(RetryReason::Cookies) => use_cookies = false,
+            Some(RetryReason::Stale) if !updated => {
+                updated = true;
+                if let Ok(executable) = ensure_yt_dlp(
+                    app_data_dir,
+                    &cancel,
+                    &mut ignore_progress,
+                    UpdatePolicy::Force,
+                )
+                .await
+                {
+                    tools.executable = executable;
+                    remember_stream_tools(&tools);
+                }
+            }
+            Some(RetryReason::BotCheck) if strategy != ClientStrategy::Default => {
+                use_cookies = true;
+            }
+            _ => strategy = ClientStrategy::Alternate,
+        }
+        attempt += 1;
+    }
+}
+
+async fn run_stream_job(
+    tools: &YtDlpTools,
+    url: &str,
+    video_id: &str,
+    cache_dir: &Path,
+    strategy: ClientStrategy,
+    use_cookies: bool,
+) -> Result<(Option<PathBuf>, String, Option<i32>)> {
+    const MARKER: &str = "LOAVY_STREAM|";
+    let mut command = tools.base_command(use_cookies);
+    command
+        .args([
+            "--no-playlist",
+            "--no-simulate",
+            "--no-mtime",
+            "--retries",
+            "5",
+            "--fragment-retries",
+            "5",
+            "--socket-timeout",
+            "20",
+            "--format",
+            "bestaudio[acodec=opus]/bestaudio[ext=m4a]/bestaudio/best",
+            "--print",
+            "after_move:LOAVY_STREAM|%(filepath)s",
+            "--paths",
+        ])
+        .arg(cache_dir)
+        .arg("--output")
+        .arg(format!("{video_id}.%(ext)s"))
+        .arg("--ffmpeg-location")
+        .arg(&tools.ffmpeg);
+    if strategy == ClientStrategy::Alternate {
+        command.args([
+            "--extractor-args",
+            "youtube:player_client=tv,web_safari,mweb",
+            "--extractor-retries",
+            "5",
+        ]);
+    } else {
+        command.args(["--extractor-retries", "3"]);
+    }
+    command.arg(url);
+    let child = command.spawn().context("Could not start yt-dlp.")?;
+    let output = tokio::time::timeout(Duration::from_secs(150), child.wait_with_output())
+        .await
+        .context("YouTube Music took too long to send this song.")?
+        .context("Could not finish yt-dlp.")?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let path = stdout
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix(MARKER))
+        .map(|path| {
+            let path = PathBuf::from(path.trim());
+            if path.is_absolute() {
+                path
+            } else {
+                cache_dir.join(path)
+            }
+        })
+        .find(|path| path.is_file());
+    Ok((path, stderr, output.status.code()))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum UpdatePolicy {
     /// Check GitHub for a newer yt-dlp at most every few hours.

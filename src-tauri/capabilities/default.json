@@ -14,6 +14,12 @@
       "allow": [
         {
           "url": "https://github.com/loavy/LoavyPlayer#room--jam-mode"
+        },
+        {
+          "url": "https://discord.com/developers/applications"
+        },
+        {
+          "url": "https://music.youtube.com/watch?v=*"
         }
       ]
     }

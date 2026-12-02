@@ -681,6 +681,96 @@ where
     }
 }
 
+/// Prepares one YouTube Music song for playback inside Loavy. Errors are the
+/// same plain-language messages the downloader shows.
+pub async fn stream_audio(
+    app_data_dir: &Path,
+    video_id: &str,
+    cache_dir: &Path,
+    cookies_from_browser: Option<&str>,
+) -> std::result::Result<PathBuf, String> {
+    let cookies =
+        validated_cookie_browser(cookies_from_browser).map_err(|error| error.to_string())?;
+    match direct::fetch_stream_audio(app_data_dir, video_id, cache_dir, cookies.as_deref()).await
+    {
+        Ok(path) => Ok(path),
+        Err(error) => {
+            let stderr = error
+                .downcast_ref::<ProcessFailure>()
+                .map(|failure| failure.stderr.clone())
+                .unwrap_or_default();
+            let reason = format!("{error:#}");
+            let combined = format!("{reason}\n{stderr}").to_ascii_lowercase();
+            let (_, message, _) = classify_download_failure(&combined, &reason);
+            Err(message)
+        }
+    }
+}
+
+/// The YouTube sign-in of a browser on this computer, as a Netscape cookie
+/// file's text. Nothing is kept on disk.
+pub async fn export_youtube_cookies(
+    app_data_dir: &Path,
+    browser: &str,
+) -> std::result::Result<String, String> {
+    let browser = validated_cookie_browser(Some(browser))
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "Choose the browser where you're signed in to YouTube Music.".to_string())?;
+    direct::export_browser_cookies(app_data_dir, &browser)
+        .await
+        .map_err(|error| {
+            let text = format!("{error:#}");
+            let lower = text.to_ascii_lowercase();
+            if lower.contains("could not copy") || lower.contains("database is locked") || lower.contains("permission denied") {
+                "Close the browser completely, then connect again (it keeps its sign-in file locked while open).".to_string()
+            } else if lower.contains("failed to decrypt") || lower.contains("dpapi") || lower.contains("app-bound") {
+                "This browser encrypts its sign-in in a way Loavy can't read. Sign in to music.youtube.com in Firefox and choose Firefox.".to_string()
+            } else if lower.contains("could not find") {
+                "That browser isn't installed or has no profile on this computer.".to_string()
+            } else {
+                text
+            }
+        })
+}
+
+/// One song found by yt-dlp on YouTube Music (used when the YouTube Music
+/// web API cannot be read).
+pub struct MusicSearchResult {
+    pub video_id: String,
+    pub title: String,
+    pub channel: String,
+    pub duration_secs: Option<f64>,
+}
+
+/// Searches YouTube Music songs, or lists a YouTube Music radio, with yt-dlp.
+pub async fn search_music(
+    app_data_dir: &Path,
+    query_url: &str,
+    limit: usize,
+) -> Result<Vec<MusicSearchResult>> {
+    let cancel = AtomicBool::new(false);
+    let mut ignore_progress = |_progress: DownloadProgress| {};
+    let tools = direct::prepare_tools(
+        app_data_dir,
+        &cancel,
+        &mut ignore_progress,
+        DownloadSource::Web,
+        false,
+        None,
+    )
+    .await?;
+    let results = direct::search(&tools, query_url, limit, true, &cancel).await?;
+    Ok(results
+        .into_iter()
+        .map(|candidate| MusicSearchResult {
+            video_id: candidate.id,
+            title: candidate.title,
+            channel: candidate.channel,
+            duration_secs: candidate.duration_secs,
+        })
+        .collect())
+}
+
 async fn download_media_inner<F>(
     request: MediaDownloadRequest,
     app_data_dir: &Path,

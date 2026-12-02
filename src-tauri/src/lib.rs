@@ -1,6 +1,7 @@
 mod audio;
 mod commands;
 mod db;
+mod discord;
 mod downloader;
 mod explorer;
 mod fetchers;
@@ -11,6 +12,8 @@ mod playlist_art;
 mod room;
 mod state;
 mod spotify;
+mod ytmusic;
+mod ytweb;
 
 use std::sync::atomic::Ordering;
 
@@ -24,6 +27,13 @@ pub fn run() {
             commands::show_main_window(app);
         }))
         .plugin(tauri_plugin_opener::init())
+        // YouTube Music songs play from here while they download (see ytmusic.rs).
+        .register_asynchronous_uri_scheme_protocol("ytstream", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                responder.respond(ytmusic::serve_stream(app, request).await);
+            });
+        })
         .setup(|app| {
             let state = AppState::initialize(app.handle())?;
             let background_mode = state.background_mode.load(Ordering::SeqCst);
@@ -33,6 +43,12 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                if matches!(event, WindowEvent::Destroyed) {
+                    // The YouTube Music window goes with Loavy.
+                    if let Some(web) = window.app_handle().get_webview_window(ytweb::WEB_LABEL) {
+                        let _ = web.close();
+                    }
+                }
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     let _ = window.emit("app://backgrounding", ());
                     let mini_player_open = window
@@ -94,6 +110,25 @@ pub fn run() {
             lyrics::lookup_online_lyrics,
             lyrics::search_online_lyrics,
             lyrics::export_track_lyrics,
+            lyrics::ytmusic_lyrics,
+            ytmusic::ytmusic_search,
+            ytmusic::ytmusic_radio,
+            ytmusic::ytmusic_stream,
+            ytmusic::ytmusic_prepare,
+            ytmusic::ytmusic_library,
+            ytmusic::ytmusic_playlist,
+            ytmusic::ytmusic_disconnect,
+            ytmusic::ytmusic_set_token,
+            ytmusic::ytmusic_token_saved,
+            ytweb::ytweb_open,
+            ytweb::ytweb_close,
+            ytweb::ytweb_control,
+            ytweb::ytweb_state,
+            discord::discord_set_activity,
+            discord::discord_clear_activity,
+            discord::discord_disconnect,
+            discord::discord_status,
+            discord::discord_cover_url,
             commands::mark_track_played,
             commands::set_setting,
             commands::get_setting,

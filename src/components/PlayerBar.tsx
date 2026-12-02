@@ -1,4 +1,4 @@
-import { Expand, Heart, ListMusic, MoreHorizontal, Pause, Play, Quote, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, SlidersHorizontal, Volume2 } from "lucide-react";
+import { Expand, Heart, ListMusic, LoaderCircle, MoreHorizontal, Pause, Play, Quote, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, SlidersHorizontal, Volume2 } from "lucide-react";
 import { useEffect, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import { audioEngine } from "../lib/audioEngine";
 import { toggleAudioTrackFavorite } from "../lib/favoriteActions";
@@ -103,7 +103,7 @@ export function PlayerBar({ onQueueToggle, queueOpen, onLyricsToggle, lyricsOpen
           <div className="transportButtons">
             <button className={audio.shuffle ? "iconButton active" : "iconButton"} onClick={() => audioEngine.setShuffle(!audio.shuffle)} title={t("Shuffle")} aria-label={t("Toggle shuffle")} aria-pressed={audio.shuffle} disabled={audio.localControlBlocked}><Shuffle size={17} /></button>
             <button className="iconButton" onClick={() => void audioEngine.previous()} title={t("Previous")} aria-label={t("Previous song")} disabled={!audio.current || audio.localControlBlocked}><SkipBack size={19} /></button>
-            <button className="playButton" onClick={() => audio.current ? void audioEngine.toggle() : startLibrary()} title={audio.playing ? t("Pause") : audio.current ? t("Play") : t("Play all songs")} aria-label={audio.playing ? t("Pause") : audio.current ? t("Play") : t("Play all songs")} disabled={(!audio.current && librarySize === 0) || audio.localControlBlocked}>{audio.playing ? <Pause size={22} /> : <Play size={22} fill="currentColor" />}</button>
+            <button className="playButton" onClick={() => audio.current ? void audioEngine.toggle() : startLibrary()} title={audio.playing ? t("Pause") : audio.current ? t("Play") : t("Play all songs")} aria-label={audio.playing ? t("Pause") : audio.current ? t("Play") : t("Play all songs")} disabled={(!audio.current && librarySize === 0) || audio.localControlBlocked} aria-busy={audio.preparing}>{audio.preparing ? <LoaderCircle className="spin" size={22} /> : audio.playing ? <Pause size={22} /> : <Play size={22} fill="currentColor" />}</button>
             <button className="iconButton" onClick={() => void audioEngine.next()} title={t("Next")} aria-label={t("Next song")} disabled={!audio.current || audio.localControlBlocked}><SkipForward size={19} /></button>
             <button className={audio.repeat !== "off" ? "iconButton active" : "iconButton"} onClick={() => audioEngine.setRepeat(audio.repeat === "off" ? "all" : audio.repeat === "all" ? "one" : "off")} title={t("Repeat {0}", audio.repeat)} aria-label={t("Repeat {0}", audio.repeat)} disabled={audio.localControlBlocked}>{repeatIcon}</button>
           </div>
@@ -137,7 +137,7 @@ export function PlayerBar({ onQueueToggle, queueOpen, onLyricsToggle, lyricsOpen
           </button>
           <label className="volume">
             <Volume2 size={18} />
-            <input aria-label={t("Volume")} aria-valuetext={t("{0} percent", Math.round(audio.volume * 100))} type="range" min={0} max={1} step={0.01} value={audio.volume} onChange={(event) => audioEngine.setVolume(Number(event.target.value))} title={t("Volume")} style={volumeStyle} />
+            <input aria-label={t("Volume")} aria-valuetext={t("{0} percent", Math.round(audio.volume * 100))} type="range" min={0} max={1} step={0.01} value={audio.volume} onChange={(event) => audioEngine.setVolume(Number(event.target.value))} onWheel={(event) => audioEngine.setVolume(audio.volume + (event.deltaY < 0 ? 0.02 : -0.02))} title={t("Volume: {0}%", Math.round(audio.volume * 100))} style={volumeStyle} />
           </label>
           <button className="iconButton expandPlayerButton" onClick={() => setShowNowPlaying(true)} disabled={!audio.current} title={t("Expand now playing")} aria-label={t("Expand now playing")}><Expand size={17} /></button>
         </div>

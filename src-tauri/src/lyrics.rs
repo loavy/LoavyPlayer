@@ -230,6 +230,98 @@ pub async fn lookup_online_lyrics(
     .map_err(|error| error.to_string())
 }
 
+fn loose_match(item: &LyricsMatch, title: &str, artist: &str, duration: Option<i64>) -> bool {
+    let found_title = normalized(item.track_name.as_deref().unwrap_or_default());
+    let found_artist = normalized(item.artist_name.as_deref().unwrap_or_default());
+    let title = normalized(title);
+    let artist = normalized(artist);
+    !title.is_empty()
+        && !artist.is_empty()
+        && !found_title.is_empty()
+        && !found_artist.is_empty()
+        && (found_title == title || found_title.starts_with(&title) || title.starts_with(&found_title))
+        && (found_artist.contains(&artist) || artist.contains(&found_artist))
+        && match (item.duration, duration) {
+            (Some(a), Some(b)) if a.is_finite() && b > 0 => (a - b as f64 / 1000.0).abs() <= 4.0,
+            _ => false,
+        }
+}
+
+fn lyrics_from_match(track_id: i64, found: LyricsMatch, now: i64) -> TrackLyrics {
+    TrackLyrics {
+        track_id,
+        plain_text: if found.instrumental {
+            Some("[Instrumental]".into())
+        } else {
+            found.plain_lyrics
+        },
+        synced_text: found.synced_lyrics,
+        source: Some(format!("lrclib:{}", found.id)),
+        updated_at: now,
+    }
+}
+
+/// Lyrics for a YouTube Music song: synced lyrics from LRCLIB when there is a
+/// confident match, otherwise the plain lyrics YouTube Music shows.
+#[tauri::command]
+pub async fn ytmusic_lyrics(
+    state: State<'_, AppState>,
+    video_id: String,
+    track_id: i64,
+    title: String,
+    artist: String,
+    duration_ms: Option<i64>,
+    language: Option<String>,
+) -> Result<Option<TrackLyrics>, String> {
+    if !crate::ytmusic::valid_video_id(&video_id) {
+        return Err("This YouTube Music song is not valid.".into());
+    }
+    ensure_online(&state)?;
+    let now = chrono::Utc::now().timestamp_millis();
+    let title = title.trim().to_string();
+    let artist = artist
+        .split([',', '&'])
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if !title.is_empty() && !artist.is_empty() {
+        if let Ok(mut matches) = request_matches(
+            API_URL,
+            &[("track_name", title.as_str()), ("artist_name", artist.as_str())],
+        )
+        .await
+        {
+            matches.retain(|item| exact_match(item, &title, &artist, duration_ms));
+            matches.sort_by_key(|item| !has_text(&item.synced_lyrics));
+            if let Some(found) = matches.into_iter().next() {
+                return Ok(Some(lyrics_from_match(track_id, found, now)));
+            }
+        }
+        let query = format!("{title} {artist}");
+        if let Ok(matches) = request_matches(API_URL, &[("q", query.as_str())]).await {
+            if let Some(found) = matches
+                .into_iter()
+                .filter(|item| loose_match(item, &title, &artist, duration_ms))
+                .min_by_key(|item| !has_text(&item.synced_lyrics))
+            {
+                return Ok(Some(lyrics_from_match(track_id, found, now)));
+            }
+        }
+    }
+    let language = language.unwrap_or_default();
+    match crate::ytmusic::youtube_lyrics(&video_id, &language).await {
+        Ok(Some(text)) => Ok(Some(TrackLyrics {
+            track_id,
+            plain_text: Some(text),
+            synced_text: None,
+            source: Some("ytmusic".into()),
+            updated_at: now,
+        })),
+        _ => Ok(None),
+    }
+}
+
 #[tauri::command]
 pub async fn export_track_lyrics(
     state: State<'_, AppState>,

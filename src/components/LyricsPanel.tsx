@@ -13,9 +13,17 @@ import { formatDuration } from "../lib/format";
 import { LyricWave } from "./LyricWave";
 import { WordTimingEditor } from "./WordTimingEditor";
 import { SegmentedTabs } from "./SegmentedTabs";
-import { t } from "../lib/i18n";
+import { language, t, tMessage } from "../lib/i18n";
+import { displayTrackTitle } from "../lib/format";
+import { isYtMusicTrack, ytVideoId } from "../lib/ytmusic";
 
 const missedLookups = new Map<number, number>();
+/** Lyrics found for YouTube Music songs while Loavy is open (null: none found). */
+const streamLyrics = new Map<string, TrackLyrics | null>();
+function rememberStreamLyrics(videoId: string, lyrics: TrackLyrics | null) {
+  if (streamLyrics.size > 150) streamLyrics.clear();
+  streamLyrics.set(videoId, lyrics);
+}
 const draftKey = (id: number) => `loavy.lyricsDraft.${id}`;
 function readDraft(id: number) { try { return localStorage.getItem(draftKey(id)); } catch { return null; } }
 
@@ -69,6 +77,26 @@ export function LyricsPanel({ track }: { track: Track | null }) {
     setConfirmDelete(false);
     setSaving(false);
     setLoading(false);
+    if (track && trackId && isYtMusicTrack(track)) {
+      const videoId = ytVideoId(track);
+      const known = streamLyrics.get(videoId);
+      if (known !== undefined) {
+        setLyrics(known ? { ...known, trackId } : null);
+        if (!known) setOnlineMessage(t("No lyrics found for this song yet. Try Find to search by title and artist."));
+        return;
+      }
+      setFinding(true);
+      api.ytmusicLyrics({ videoId, trackId, title: displayTrackTitle(track), artist: track.artist || "", durationMs: track.durationMs ?? null, language: language() })
+        .then((found) => {
+          rememberStreamLyrics(videoId, found);
+          if (!isCurrentRequest(generation, trackId)) return;
+          setLyrics(found);
+          if (!found) setOnlineMessage(t("No lyrics found for this song yet. Try Find to search by title and artist."));
+        })
+        .catch((error) => { if (isCurrentRequest(generation, trackId)) setOnlineMessage(tMessage(errorMessage(error))); })
+        .finally(() => { if (isCurrentRequest(generation, trackId)) setFinding(false); });
+      return () => { requestGenerationRef.current += 1; };
+    }
     if (!trackId || trackId <= 0) return;
     setLoading(true);
     api.getTrackLyrics(trackId)
@@ -209,6 +237,12 @@ export function LyricsPanel({ track }: { track: Track | null }) {
 
   async function chooseOnline(match: LyricsMatch) {
     if (!track || saving) return;
+    if (isYtMusicTrack(track)) {
+      const chosen: TrackLyrics = { trackId: track.id, plainText: match.instrumental ? "[Instrumental]" : match.plainLyrics || plainLyrics(match.syncedLyrics || ""), syncedText: match.syncedLyrics, source: `lrclib:${match.id}`, updatedAt: Date.now() };
+      rememberStreamLyrics(ytVideoId(track), chosen);
+      setLyrics(chosen); setLoadError(null); setSearching(false); setOnlineMessage(null);
+      return;
+    }
     const trackId = track.id, generation = ++requestGenerationRef.current;
     setSaving(true);
     try {
@@ -310,7 +344,8 @@ export function LyricsPanel({ track }: { track: Track | null }) {
     );
   }
 
-  if (track.id <= 0) {
+  const streamed = isYtMusicTrack(track);
+  if (track.id <= 0 && !streamed) {
     return (
       <section className="lyricsPanel lyricsEmpty">
         <SearchX size={36} />
@@ -328,12 +363,12 @@ export function LyricsPanel({ track }: { track: Track | null }) {
       <header className="lyricsHeader">
         <div className="lyricsHeaderCopy">
           <h2 id={headingId} className="lyricsHeading">{t("Lyrics")}</h2>
-          <p className="lyricsSource">{lyrics?.source ? t("{0} · saved offline", sourceLabel(lyrics.source)) : offline ? t("Offline mode") : t("Your words. In time with your music.")}</p>
+          <p className="lyricsSource">{lyrics?.source && streamed ? t("From {0}", sourceLabel(lyrics.source)) : lyrics?.source ? t("{0} · saved offline", sourceLabel(lyrics.source)) : offline ? t("Offline mode") : t("Your words. In time with your music.")}</p>
         </div>
         <div className="lyricsActions" role="group" aria-label={t("Lyrics actions")}>
           {!editing && !searching && <><button className="glassTextButton" onClick={openSearch} disabled={loading || saving} title={t("Search online lyrics")}><Search size={16} /> {t("Find")}</button>
-          <button className="glassTextButton" onClick={beginEdit} disabled={loading || saving} title={lyrics ? t("Edit lyrics") : t("Paste lyrics")}><Pencil size={16} />{readDraft(track.id) !== null ? t("Resume draft") : t("Edit")}</button>
-          <button className="glassIconButton" disabled={loading || saving} onClick={() => setToolsOpen(value => !value)} title={t("Download and lyric options")} aria-label={t("Download and lyric options")} aria-expanded={toolsOpen}><Download size={17} /></button></>}
+          {!streamed && <><button className="glassTextButton" onClick={beginEdit} disabled={loading || saving} title={lyrics ? t("Edit lyrics") : t("Paste lyrics")}><Pencil size={16} />{readDraft(track.id) !== null ? t("Resume draft") : t("Edit")}</button>
+          <button className="glassIconButton" disabled={loading || saving} onClick={() => setToolsOpen(value => !value)} title={t("Download and lyric options")} aria-label={t("Download and lyric options")} aria-expanded={toolsOpen}><Download size={17} /></button></>}</>}
           {!editing && !searching && <button className="glassIconButton" onClick={() => { setReadingOpen(value => !value); setFindOpen(false); setFindQuery(""); setToolsOpen(false); }} aria-label={t("Lyrics reading settings")} title={t("Reading and timing")} aria-expanded={readingOpen}><SlidersHorizontal size={16} /></button>}
         </div>
       </header>
@@ -393,12 +428,12 @@ export function LyricsPanel({ track }: { track: Track | null }) {
         <div className="lyricsEmpty lyricsEmptyInline">
           {finding ? <LoaderCircle className="spin" size={32} /> : <Search size={32} />}
           <h2>{finding ? t("Finding your lyrics…") : t("Every song has a story")}</h2>
-          <p>{finding ? t("Looking for the right title, artist and timing on LRCLIB.") : onlineMessage || (offline ? t("Offline mode is on. Import a file or paste lyrics to keep listening offline.") : t("Search online, import a lyric file, or write your own."))}</p>
-          <div><button className="primaryAction" onClick={openSearch}><Search size={16} /> {t("Find lyrics")}</button><button className="secondaryAction" onClick={beginEdit}><Pencil size={16} /> {t("Paste lyrics")}</button><button className="glassTextButton" onClick={() => void importLyrics()} disabled={finding}><FileUp size={16} /> {t("Import")}</button></div>
+          <p>{finding ? streamed ? t("Looking on LRCLIB and YouTube Music.") : t("Looking for the right title, artist and timing on LRCLIB.") : onlineMessage || (offline ? t("Offline mode is on. Import a file or paste lyrics to keep listening offline.") : t("Search online, import a lyric file, or write your own."))}</p>
+          <div><button className="primaryAction" onClick={openSearch}><Search size={16} /> {t("Find lyrics")}</button>{!streamed && <><button className="secondaryAction" onClick={beginEdit}><Pencil size={16} /> {t("Paste lyrics")}</button><button className="glassTextButton" onClick={() => void importLyrics()} disabled={finding}><FileUp size={16} /> {t("Import")}</button></>}</div>
         </div>
         )}
       </div>
-      {!!lyrics && !editing && !searching && !loading && <footer className="lyricsFollowBar"><span>{timedLines.length ? audio.localControlBlocked ? t("Synced with your host") : following && countdown > 3 ? t("Next line in {0}s", countdown) : t("Click a line to jump to it") : t("Plain lyrics · add timestamps in Edit to enable seeking")}</span>{!!timedLines.length && <button className="glassTextButton" aria-pressed={following} onClick={() => { setFollowing((value) => !value); setFindOpen(false); setFindQuery(""); }}><Focus size={15} />{following ? t("Following song") : t("Follow song")}</button>}</footer>}
+      {!!lyrics && !editing && !searching && !loading && <footer className="lyricsFollowBar"><span>{timedLines.length ? audio.localControlBlocked ? t("Synced with your host") : following && countdown > 3 ? t("Next line in {0}s", countdown) : t("Click a line to jump to it") : streamed ? t("Plain lyrics, without timing") : t("Plain lyrics · add timestamps in Edit to enable seeking")}</span>{!!timedLines.length && <button className="glassTextButton" aria-pressed={following} onClick={() => { setFollowing((value) => !value); setFindOpen(false); setFindQuery(""); }}><Focus size={15} />{following ? t("Following song") : t("Follow song")}</button>}</footer>}
 
       {confirmDelete && (
         <ConfirmDialog
@@ -419,6 +454,7 @@ function sourceLabel(source: string) {
   if (source.startsWith("lrclib:")) return "LRCLIB";
   if (source === "local-file") return t("an imported file");
   if (source === "manual") return t("manual entry");
+  if (source === "ytmusic") return "YouTube Music";
   return source;
 }
 

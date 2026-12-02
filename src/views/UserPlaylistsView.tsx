@@ -1,5 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
-import { ArrowLeft, ArrowUpRight, AudioLines, FolderOpen, ListMusic, LoaderCircle, Pause, Pencil, Play, Plus, Search, Shuffle } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, AudioLines, FolderOpen, ListMusic, LoaderCircle, Pause, Pencil, Pin, Play, Plus, Search, Shuffle } from "lucide-react";
+import { pinStore, usePins } from "../lib/pins";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { PromptDialog, validateWindowsFolderName } from "../components/OverlayDialogs";
 import { PlaylistArtwork, PlaylistBanner, playlistStyle } from "../components/PlaylistArtwork";
@@ -22,6 +23,7 @@ export function UserPlaylistsView({ tracks, onOpenFolders }: Props) {
   const appearances = usePlaylistAppearances();
   const [folders, setFolders] = useState<LibraryFolderEntry[]>([]);
   const selectedKey = useNavigation().route.playlist;
+  const pins = usePins();
   const selected = useMemo(() => folders.find((folder) => playlistKey(folder) === selectedKey) || null, [folders, selectedKey]);
   const pageRef = useRef<HTMLElement>(null);
   const playback = useAudioSelector((audio) => ({ key: audio.playlistKey, current: audio.current, playing: audio.playing }),
@@ -127,6 +129,7 @@ export function UserPlaylistsView({ tracks, onOpenFolders }: Props) {
 
   if (selected) {
     const look = appearanceFor(selected);
+    const pinnedSelected = pins.some((pin) => pin.kind === "playlist" && pin.key === selectedKey);
     const minutes = Math.round(selectedTracks.reduce((total, track) => total + (track.durationMs || 0), 0) / 60000);
     const active = playback.key === selectedKey && !!playback.current;
     return <section className="playlistDetailView" ref={pageRef} style={playlistStyle(look)} data-playlist-source="folder">
@@ -144,6 +147,7 @@ export function UserPlaylistsView({ tracks, onOpenFolders }: Props) {
         <button className="playlistPlayButton" onClick={() => play(selected)} disabled={!selectedTracks.length}>{active && playback.playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />} {active && playback.playing ? t("Pause") : active ? t("Resume") : t("Play")}</button>
         <button className="iconButton" onClick={() => play(selected, true)} disabled={!selectedTracks.length} aria-label={t("Shuffle playlist")} title={t("Shuffle")}><Shuffle size={20} /></button>
         <button className="secondaryAction playlistEditButton" onClick={() => setEditing(selected)} disabled={!appearances.loaded}><Pencil size={15} /> {t("Edit playlist")}</button>
+        <button className={pinnedSelected ? "iconButton active" : "iconButton"} onClick={() => pinStore.toggle({ kind: "playlist", key: selectedKey!, title: look.name, cover: look.coverPath || covers.get(selectedKey!) || null })} aria-pressed={pinnedSelected} aria-label={pinnedSelected ? t("Unpin from sidebar") : t("Pin to sidebar")} title={pinnedSelected ? t("Unpin from sidebar") : t("Pin to sidebar")}><Pin size={18} fill={pinnedSelected ? "currentColor" : "none"} /></button>
         <button className="playlistFolderLink" onClick={() => void reveal(selected)} title={selected.path}><FolderOpen size={16} /><span>{t("Open folder")}</span><ArrowUpRight size={13} /></button>
       </div>
       <div className="playlistTrackHost">

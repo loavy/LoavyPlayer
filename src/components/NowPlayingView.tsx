@@ -1,4 +1,4 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { mediaSrc } from "../lib/media";
 import {
   ChevronDown,
   Disc3,
@@ -29,6 +29,7 @@ import { QueuePanel } from "./QueuePanel";
 import { MusicVisualizer } from "./MusicVisualizer";
 import { SegmentedTabs } from "./SegmentedTabs";
 import { t } from "../lib/i18n";
+import { WindowControls } from "./WindowControls";
 
 type Props = {
   onClose: () => void;
@@ -52,12 +53,13 @@ export function NowPlayingView({ onClose, onToggleFavorite, onOpenMenu }: Props)
   showQueueRef.current = showQueue;
   const backgroundObscured = showQueue || nestedDialogOpen;
   const favorite = Boolean(audio.current?.favorite);
-  const coverUrl = audio.current?.coverPath ? convertFileSrc(audio.current.coverPath) : undefined;
+  const coverUrl = audio.current?.coverPath ? mediaSrc(audio.current.coverPath) : undefined;
   const trackTitle = audio.current ? displayTrackTitle(audio.current) : "";
   const repeatIcon = audio.repeat === "one" ? <Repeat1 size={20} /> : <Repeat size={20} />;
   const progress = audio.duration ? Math.min(100, (audio.position / audio.duration) * 100) : 0;
   const progressStyle = { "--range-progress": `${progress}%` } as CSSProperties;
   const volumeStyle = { "--range-progress": `${audio.volume * 100}%` } as CSSProperties;
+  const upNext = audio.upNext[0] ?? null;
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -160,14 +162,17 @@ export function NowPlayingView({ onClose, onToggleFavorite, onOpenMenu }: Props)
       <div className="nowPlayingTint" />
       <MusicVisualizer className="expandedVisualizer" />
 
-      <header className="nowPlayingHeader" aria-label={t("Now playing controls")}>
+      <header className="nowPlayingHeader" aria-label={t("Now playing controls")} data-tauri-drag-region>
         <button ref={closeRef} className="glassIconButton nowPlayingClose" onClick={onClose} title={t("Close now playing")} aria-label={t("Close now playing")}>
           <ChevronDown size={23} />
         </button>
         <SegmentedTabs className="nowPlayingModeSwitch" id={tabsId} label={t("Now playing presentation")} value={mode} onChange={selectMode} panelId={`${tabsId}-panel`} options={[{ value: "artwork", label: t("Artwork"), icon: <Image size={15} /> }, { value: "lyrics", label: t("Lyrics"), icon: <Quote size={15} /> }]} />
-        <button className="glassIconButton nowPlayingFullscreen" onClick={() => void toggleFullscreen()} title={fullscreen ? t("Exit fullscreen") : t("Enter fullscreen")} aria-label={fullscreen ? t("Exit fullscreen") : t("Enter fullscreen")}>
-          {fullscreen ? <Minimize size={20} /> : <Expand size={20} />}
-        </button>
+        <div className="nowPlayingHeaderEnd" data-tauri-drag-region>
+          <button className="glassIconButton nowPlayingFullscreen" onClick={() => void toggleFullscreen()} title={fullscreen ? t("Exit fullscreen") : t("Enter fullscreen")} aria-label={fullscreen ? t("Exit fullscreen") : t("Enter fullscreen")}>
+            {fullscreen ? <Minimize size={20} /> : <Expand size={20} />}
+          </button>
+          {!fullscreen && <WindowControls />}
+        </div>
       </header>
 
       {!audio.current ? (
@@ -260,9 +265,16 @@ export function NowPlayingView({ onClose, onToggleFavorite, onOpenMenu }: Props)
               <label className="heroVolume">
                 <Volume2 size={18} />
                 <span className="srOnly">{t("Volume")}</span>
-                <input aria-label={t("Volume")} aria-valuetext={`${Math.round(audio.volume * 100)}%`} type="range" min={0} max={1} step={0.01} value={audio.volume} onChange={(event) => audioEngine.setVolume(Number(event.target.value))} style={volumeStyle} />
+                <input aria-label={t("Volume")} aria-valuetext={`${Math.round(audio.volume * 100)}%`} type="range" min={0} max={1} step={0.01} value={audio.volume} onChange={(event) => audioEngine.setVolume(Number(event.target.value))} onWheel={(event) => audioEngine.setVolume(audio.volume + (event.deltaY < 0 ? 0.02 : -0.02))} title={t("Volume: {0}%", Math.round(audio.volume * 100))} style={volumeStyle} />
               </label>
             </div>
+
+            {upNext && (
+              <button className="heroUpNext" onClick={() => setShowQueue(true)} title={t("Open queue")}>
+                <span className="heroUpNextCover"><Cover path={upNext.coverPath} title={displayTrackTitle(upNext)} size="sm" /></span>
+                <span><small>{t("Up next")}</small><strong>{displayTrackTitle(upNext)}</strong><em>{displayArtist(upNext.artist)}</em></span>
+              </button>
+            )}
           </section>
         </section>
       )}

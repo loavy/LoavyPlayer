@@ -192,6 +192,19 @@ export function DownloaderView({
     return () => window.clearTimeout(timer);
   }, [queueNotice]);
 
+  // Other pages (YouTube Music) can hand links to the download queue.
+  const enqueueRef = useRef(enqueue);
+  enqueueRef.current = enqueue;
+  useEffect(() => {
+    const onLinks = (event: Event) => {
+      const detail = (event as CustomEvent<{ links?: unknown; cookiesFromBrowser?: unknown }>).detail;
+      const browser = typeof detail?.cookiesFromBrowser === "string" && COOKIE_BROWSERS.some((option) => option.value === detail.cookiesFromBrowser) ? detail.cookiesFromBrowser : null;
+      if (Array.isArray(detail?.links)) enqueueRef.current(detail.links.filter((link): link is string => typeof link === "string"), browser);
+    };
+    window.addEventListener("loavy:download-links", onLinks);
+    return () => window.removeEventListener("loavy:download-links", onLinks);
+  }, []);
+
   // Start the next queued link as soon as the current job is finished.
   useEffect(() => {
     if (downloading || repairing || operationRef.current || downloadingRef.current) return;
@@ -318,7 +331,7 @@ export function DownloaderView({
   }
 
   /** Adds links to the queue. Returns how many were added. */
-  function enqueue(links: string[]) {
+  function enqueue(links: string[], signInBrowser?: string | null) {
     const additions: QueuedDownload[] = [];
     for (const link of links) {
       const built = buildRequest(link);
@@ -326,7 +339,9 @@ export function DownloaderView({
         setError(localFailure(built.error));
         continue;
       }
-      additions.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, request: built.request, label: describeLink(built.request.url) });
+      // Links from a signed-in YouTube Music page use that sign-in when none is set here.
+      const request = signInBrowser && !built.request.cookiesFromBrowser ? { ...built.request, cookiesFromBrowser: signInBrowser } : built.request;
+      additions.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, request, label: describeLink(request.url) });
     }
     if (additions.length) {
       setQueue((current) => [...current, ...additions.filter((item) => !current.some((queued) => queued.request.url === item.request.url))]);

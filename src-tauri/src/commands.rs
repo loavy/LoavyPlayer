@@ -1073,7 +1073,19 @@ pub async fn room_broadcast_playback_state(
     state: State<'_, AppState>,
     mut playback: RoomPlaybackState,
 ) -> CommandResult<()> {
-    let stream_path = if let Some(track_id) = playback.track_id {
+    let stream_path = if let Some(video_id) = playback
+        .video_id
+        .as_deref()
+        .filter(|_| playback.source.as_deref() == Some("ytmusic"))
+    {
+        // A YouTube Music song is shared from Loavy's cache once it is there;
+        // listeners without it can still fetch the song themselves.
+        crate::ytmusic::cached_stream_file(&state.app_data_dir, video_id)
+            .map(|path| path.to_string_lossy().into_owned())
+    } else if playback.source.as_deref() == Some("spotify") {
+        // Spotify audio can't be shared: each listener plays it on their own.
+        None
+    } else if let Some(track_id) = playback.track_id.filter(|id| *id > 0) {
         let db = state.db.lock().map_err(|err| err.to_string())?;
         db.track_path(track_id).map_err(|err| err.to_string())?
     } else {

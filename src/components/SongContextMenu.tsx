@@ -4,6 +4,8 @@ import {
   Heart,
   ListMusic,
   ListPlus,
+  Pin,
+  PinOff,
   Play,
   SkipForward,
   Trash2,
@@ -20,6 +22,8 @@ import { ConfirmDialog } from "./OverlayDialogs";
 import { ContextMenu, MenuItem, MenuSeparator, type MenuPoint } from "./ContextMenu";
 import { PlaylistPicker } from "./PlaylistPicker";
 import { t } from "../lib/i18n";
+import { pinForTrack, pinStore, usePins } from "../lib/pins";
+import { isYtMusicTrack } from "../lib/ytmusic";
 
 export type SongContextMenuProps = {
   track: Track;
@@ -46,6 +50,10 @@ export function SongContextMenu({
   const title = displayTrackTitle(track);
   const artist = track.artist?.trim();
   const album = track.album?.trim();
+  const youtube = isYtMusicTrack(track);
+  const pin = pinForTrack(track);
+  usePins();
+  const pinned = !!pin && pinStore.has(pin.kind, pin.key);
 
   function closeThen(action: () => unknown | Promise<unknown>) {
     onClose();
@@ -171,6 +179,14 @@ export function SongContextMenu({
       <MenuItem icon={<Play size={17} />} onSelect={play}>{t("Play")}</MenuItem>
       <MenuItem icon={<SkipForward size={17} />} onSelect={playNext}>{t("Play next")}</MenuItem>
       <MenuItem icon={<ListPlus size={17} />} onSelect={addToQueue}>{t("Add to queue")}</MenuItem>
+      {pin && (
+        <MenuItem icon={pinned ? <PinOff size={17} /> : <Pin size={17} />} onSelect={() => closeThen(() => {
+          const nowPinned = pinStore.toggle(pin);
+          notify(nowPinned ? t("Pinned “{0}” to the sidebar.", title) : t("Unpinned “{0}”.", title), "success");
+        })}>
+          {pinned ? t("Unpin from sidebar") : t("Pin to sidebar")}
+        </MenuItem>
+      )}
 
       {localTrack && <MenuSeparator />}
       {localTrack && (
@@ -184,8 +200,8 @@ export function SongContextMenu({
         </MenuItem>
       )}
 
-      {(artist || album) && <MenuSeparator />}
-      {artist && (
+      {!youtube && (artist || album) && <MenuSeparator />}
+      {!youtube && artist && (
         <MenuItem icon={<UserRound size={17} />} onSelect={() => closeThen(() => {
           openArtist(artist);
           onNavigate?.();
@@ -193,7 +209,7 @@ export function SongContextMenu({
           {t("Go to artist")}
         </MenuItem>
       )}
-      {album && (
+      {!youtube && album && (
         <MenuItem icon={<Disc3 size={17} />} onSelect={() => closeThen(() => {
           openAlbum(album);
           onNavigate?.();

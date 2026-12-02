@@ -858,3 +858,208 @@ input[type="range"] { accent-color: var(--text); }
   background-clip: text;
   color: transparent;
 }
+
+/* ---------- YouTube Music ---------- */
+.ytView { display: flex; flex-direction: column; gap: 18px; padding-bottom: 32px; height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.ytView > * { flex-shrink: 0; }
+.desktopShell .ytHero { padding-bottom: 0; }
+.ytSearch { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 760px; height: 48px; padding: 0 6px 0 16px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--panel); transition: border-color .15s var(--ease); }
+.ytSearch:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong)); }
+.ytSearch > svg { flex: none; color: var(--muted); }
+.ytSearch input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font-size: 14px; outline: none; box-shadow: none; }
+.ytSearch input::placeholder { color: var(--faint); }
+.ytSearch .primaryAction { flex: none; height: 36px; padding: 0 16px; border-radius: 999px; gap: 6px; }
+.ytOptions { display: flex; }
+.ytRadio { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.ytRadio > span:last-child { display: grid; gap: 2px; }
+.ytRadio strong { font-size: 13px; font-weight: 500; }
+.ytRadio small { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.ytNotice { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 760px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--surface-radius); background: var(--panel); color: var(--muted); font-size: 13px; line-height: 1.45; }
+.ytNotice.error { border-color: color-mix(in srgb, var(--danger) 32%, transparent); color: var(--danger); }
+.ytNotice .secondaryAction { flex: none; gap: 6px; }
+.ytStatus { display: flex; align-items: center; gap: 10px; padding: 24px 2px; color: var(--muted); font-size: 13px; }
+.ytStart { padding: 12px 0; }
+.ytEmpty h3, .ytStart h3 { margin: 0 0 6px; font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+.ytEmpty p, .ytStart p { max-width: 56ch; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.ytChips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.ytChip { height: 32px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--text); font-size: 13px; cursor: pointer; transition: background .15s var(--ease); }
+.ytChip:hover:not(:disabled) { background: var(--hover); }
+.ytChip:disabled { opacity: .5; cursor: default; }
+.ytResultsHeader { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 6px; padding: 0 8px; }
+.ytResultsHeader h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.ytResultsHeader span { color: var(--faint); font-size: 12px; }
+.ytResults[aria-busy="true"] .ytList { opacity: .55; transition: opacity .2s var(--ease); }
+.ytList { display: grid; margin: 0; padding: 0; list-style: none; }
+.ytRow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 4px 8px; border-radius: var(--control-radius); }
+.ytRow:hover, .ytRow:focus-within { background: var(--hover); }
+.ytRow[data-active] { background: var(--press); }
+.ytRowMain { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ytRowMain:disabled { cursor: default; }
+.ytRowCover { position: relative; flex: none; width: 44px; height: 44px; }
+.ytRowCover .cover, .ytRowCover .cover.sm { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; }
+.ytRowState { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 6px; background: #000000a0; color: #fff; opacity: 0; transition: opacity .15s var(--ease); }
+.ytRow:hover .ytRowState, .ytRowMain:focus-visible .ytRowState, .ytRow[data-active] .ytRowState { opacity: 1; }
+.ytRowText { display: grid; gap: 3px; min-width: 0; }
+.ytRowText strong { overflow: hidden; font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.ytRow[data-active] .ytRowText strong { color: var(--accent-ink); }
+.ytRowText small { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.ytRowDuration { min-width: 44px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+.ytRowActions { display: flex; gap: 2px; opacity: 0; transition: opacity .15s var(--ease); }
+.ytRow:hover .ytRowActions, .ytRow:focus-within .ytRowActions { opacity: 1; }
+@media (hover: none) { .ytRowActions { opacity: 1; } }
+@media (max-width: 700px) {
+  .ytRowActions { opacity: 1; }
+  .ytRowActions .iconButton:not(:last-child), .ytRowDuration { display: none; }
+  .ytSearch { height: 44px; }
+}
+
+/* ---------- Discord status ---------- */
+.discordPanel .discordToggle small[data-connected] { color: var(--accent-ink); }
+.discordField { display: grid; gap: 7px; margin-top: 14px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.discordField input { width: 100%; max-width: 360px; height: 38px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--control-radius); background: var(--panel-2); color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
+.discordField input[aria-invalid="true"] { border-color: color-mix(in srgb, var(--danger) 60%, transparent); }
+.discordHint { margin: 8px 0 0; color: var(--danger); font-size: 12px; }
+.discordGuide { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.discordGuide summary { color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; }
+.discordGuide ol { display: grid; gap: 10px; margin: 12px 0 0; padding-left: 20px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.discordGuide li { padding-left: 4px; }
+.discordGuide li > span { display: block; }
+.discordGuide li .secondaryAction { margin-top: 8px; gap: 6px; }
+.discordNote { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+
+/* ---------- Sidebar pins ---------- */
+.sidebarPin { position: relative; }
+.sidebarPin .sidebarAlbum { width: 100%; padding-right: 30px; }
+.sidebarUnpin { position: absolute; top: 50%; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); opacity: 0; cursor: pointer; transform: translateY(-50%); transition: opacity .15s var(--ease); }
+.sidebarPin:hover .sidebarUnpin, .sidebarUnpin:focus-visible { opacity: 1; }
+.sidebarUnpin:hover { background: var(--hover); color: var(--text); }
+
+/* ---------- YouTube Music: playlists ---------- */
+.ytTabs { align-self: flex-start; }
+.ytPanel { display: flex; flex-direction: column; gap: 18px; }
+.ytLibrary { display: flex; flex-direction: column; gap: 18px; }
+.ytConnect { display: grid; gap: 10px; max-width: 640px; padding: 20px; border: 1px solid var(--border); border-radius: var(--surface-radius); background: var(--panel); }
+.ytConnect h3 { margin: 0; font-size: 17px; font-weight: 600; }
+.ytConnect p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.ytConnect small { color: var(--faint); font-size: 12px; }
+.ytConnectRow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 4px; }
+.ytConnectRow label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.ytConnectRow select { min-width: 220px; height: 38px; }
+.ytConnectRow .primaryAction { height: 38px; gap: 6px; }
+.ytAccountBar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
+.ytAccountBar > span { margin-right: auto; }
+.ytAccountBar .secondaryAction, .ytAccountBar .glassTextButton { gap: 6px; }
+.ytPlaylistGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 20px 16px; margin: 0; padding: 0; list-style: none; }
+.ytPlaylistCard { position: relative; min-width: 0; }
+.ytPlaylistCard > button:first-child { display: grid; gap: 4px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ytPlaylistCard .cover, .ytPlaylistCard .cover.lg { width: 100%; height: auto; aspect-ratio: 1; margin-bottom: 6px; border-radius: 8px; object-fit: cover; transition: transform .2s var(--ease); }
+.ytPlaylistCard > button:first-child:hover .cover { transform: translateY(-2px); }
+.ytPlaylistCard strong { overflow: hidden; font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.ytPlaylistCard small { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.ytPlaylistForget { position: absolute; top: 6px; right: 6px; background: #000000a0; color: #fff; opacity: 0; }
+.ytPlaylistCard:hover .ytPlaylistForget, .ytPlaylistForget:focus-visible { opacity: 1; }
+.ytLinkForm { display: flex; align-items: center; gap: 10px; max-width: 640px; height: 42px; padding: 0 5px 0 14px; border: 1px solid var(--border-strong); border-radius: var(--control-radius); background: var(--panel); }
+.ytLinkForm > svg { flex: none; color: var(--muted); }
+.ytLinkForm input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font-size: 13px; outline: none; box-shadow: none; }
+.ytLinkForm .secondaryAction { height: 32px; }
+.ytLinkError { margin: -8px 0 0; color: var(--danger); font-size: 12px; }
+.ytBack { align-self: flex-start; }
+.ytPlaylistHero { display: flex; align-items: flex-end; gap: 24px; }
+.ytPlaylistCover { flex: none; width: clamp(120px, 16vw, 200px); }
+.ytPlaylistCover .cover, .ytPlaylistCover .cover.lg { width: 100%; height: auto; aspect-ratio: 1; border-radius: 10px; object-fit: cover; }
+.ytPlaylistCopy { display: grid; gap: 8px; min-width: 0; }
+.ytPlaylistCopy h2 { margin: 0; overflow-wrap: anywhere; font-family: var(--font-display); font-size: clamp(28px, 3.4vw, 48px); font-weight: 700; letter-spacing: -.03em; line-height: 1.02; }
+.ytPlaylistCopy p { margin: 0; color: var(--muted); font-size: 13px; }
+.ytPlaylistCopy .libraryActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.ytList.numbered .ytRowNumber { flex: none; width: 22px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+@media (max-width: 700px) {
+  .ytPlaylistHero { flex-direction: column; align-items: flex-start; }
+  .ytList.numbered .ytRowNumber { display: none; }
+}
+.desktopShell .ytView { padding-inline: 26px 28px; }
+.desktopShell .ytView > .ytHero { margin-left: -26px; }
+.ytBack { display: inline-flex; align-items: center; gap: 6px; height: 30px; margin-top: 8px; padding: 0 10px 0 6px; border: 0; border-radius: var(--control-radius); background: transparent; color: var(--muted); font-size: 13px; cursor: pointer; }
+.ytBack:hover { background: var(--hover); color: var(--text); }
+.ytPlaylistCopy .libraryActions .secondaryAction.ytIconAction { width: 38px; padding: 0; justify-content: center; }
+.ytPlaylistCopy .libraryActions .secondaryAction.ytIconAction[aria-pressed="true"] { color: var(--accent-ink); }
+
+/* ---------- Now playing, 13.5 ----------
+   One calm stage: the artwork's colour fills the room, the song sits on the
+   left, lyrics (when open) take the rest of the space without a box. */
+.nowPlayingView .nowPlayingBackdrop { inset: -20%; opacity: .62; filter: blur(120px) saturate(1.45); transform: scale(1.2); }
+.nowPlayingView .nowPlayingTint { background: linear-gradient(180deg, #00000040 0%, #00000014 30%, #0000008c 100%), linear-gradient(90deg, #0000004d, #00000026 55%, #0000005c); }
+.nowPlayingView .nowPlayingHeader { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; min-height: 64px; padding: 12px 16px 6px 20px; }
+.nowPlayingView .nowPlayingHeader > .nowPlayingClose { justify-self: start; }
+.nowPlayingView .nowPlayingHeaderEnd { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; height: 100%; }
+.nowPlayingView .nowPlayingHeaderEnd .windowControls { margin-left: 4px; }
+.nowPlayingView .nowPlayingHeaderEnd .windowControls button { color: #ffffffc0; }
+.nowPlayingView .nowPlayingHeader .glassIconButton { width: 40px; height: 40px; border: 0; background: #ffffff12; color: #fff; }
+.nowPlayingView .nowPlayingHeader .glassIconButton:hover { background: #ffffff24; }
+
+.heroUpNext { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 420px; margin-top: 4px; padding: 8px 10px 8px 8px; border: 0; border-radius: 10px; background: #ffffff0d; color: #fff; text-align: left; cursor: pointer; transition: background .15s var(--ease); }
+.heroUpNext:hover { background: #ffffff1a; }
+.lyricsMode .heroUpNext { display: none; }
+@media (max-height: 620px) { .heroUpNext { display: none; } }
+.heroUpNextCover { flex: none; width: 40px; height: 40px; }
+.heroUpNextCover .cover, .heroUpNextCover .cover.sm { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; }
+.heroUpNext > span:last-child { display: grid; gap: 1px; min-width: 0; }
+.heroUpNext small { color: #ffffff8c; font-size: 11px; font-weight: 500; }
+.heroUpNext strong, .heroUpNext em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.heroUpNext strong { font-size: 13px; font-weight: 550; }
+.heroUpNext em { color: #ffffffa6; font-size: 12px; font-style: normal; }
+
+@media (min-width: 901px) {
+  /* Artwork: large cover, details to its right, both centred. */
+  .nowPlayingView .nowPlayingStage.artworkMode { width: min(1240px, 100%); grid-template-columns: minmax(0, auto) minmax(320px, 440px); justify-content: center; align-items: center; gap: clamp(40px, 6vw, 96px); padding: 0 clamp(28px, 5vw, 72px) clamp(28px, 6vh, 64px); }
+  .nowPlayingView .artworkMode .nowPlayingArtwork { inline-size: min(58vh, 42vw, 580px); }
+  .nowPlayingView .artworkMode .nowPlayingDetails { gap: 18px; }
+  .nowPlayingView .artworkMode .heroTitleRow h2.heroTrackTitle { font-size: clamp(34px, 3.8vw, 58px); -webkit-line-clamp: 3; line-height: 1.02; }
+
+  /* Lyrics: a narrow column for the song, the lyrics own the rest. */
+  .nowPlayingView .nowPlayingStage.lyricsMode { width: min(1480px, 100%); grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: center; gap: clamp(32px, 5vw, 88px); padding: 0 clamp(24px, 4vw, 64px) clamp(20px, 4vh, 44px); }
+  .nowPlayingView .lyricsMode .nowPlayingDetails { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; gap: 14px; max-height: 100%; overflow-y: auto; }
+  .nowPlayingView .lyricsMode .nowPlayingVisual { grid-column: 2; grid-row: 1; height: 100%; align-items: stretch; }
+  .nowPlayingView .lyricsMode .lyricsCompanionArtwork { display: block; width: 100%; max-width: 340px; margin: 0 0 6px; }
+  .nowPlayingView .lyricsMode .lyricsCompanionArtwork .cover.lg { border-radius: 10px; box-shadow: 0 30px 70px -30px #000; }
+  .nowPlayingView .lyricsMode .heroTitleRow h2.heroTrackTitle { font-size: clamp(24px, 2.3vw, 34px); -webkit-line-clamp: 2; }
+  .nowPlayingView .lyricsMode .heroArtistLink { font-size: 15px; }
+  .nowPlayingView .lyricsMode .heroControls { justify-content: space-between; }
+  .nowPlayingView .lyricsMode .heroSecondaryControls { flex-wrap: wrap; }
+  @media (max-height: 760px) {
+    .nowPlayingView .lyricsMode .lyricsCompanionArtwork { max-width: 200px; }
+  }
+
+  /* The lyrics without their box. */
+  .nowPlayingView .lyricsMode .lyricsPanel { height: 100%; max-height: 100%; min-height: 0; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; }
+  .nowPlayingView .lyricsMode .lyricsPanel .lyricsHeader { padding: 4px 0 10px; border: 0; background: none; }
+  .nowPlayingView .lyricsMode .lyricsPanel .lyricsHeading { color: #ffffffb3; font-size: 13px; }
+  .nowPlayingView .lyricsMode .lyricsPanel .lyricsScroll { padding-inline: 0 24px; mask-image: linear-gradient(to bottom, transparent, #000 12%, #000 72%, transparent); padding-top: 18vh; padding-bottom: 40vh; }
+  .nowPlayingView .lyricsMode .lyricsPanel .lyricsScroll p { font-size: calc(clamp(28px, 2.9vw, 46px) * var(--lyric-size, 1)); font-weight: 650; line-height: 1.3; letter-spacing: -.03em; margin-bottom: .62em; }
+  .nowPlayingView .lyricsMode .lyricsPanel .lyricsScroll.syncedLyrics p:not(.active) { color: #ffffff57; }
+  .nowPlayingView .lyricsMode .lyricsPanel .lyricsScroll.syncedLyrics p.active { color: #fff; }
+  .nowPlayingView .lyricsMode .lyricsPanel .lyricsFollowBar { border: 0; background: none; padding-inline: 0; }
+}
+
+/* Jam: where the song comes from. */
+.jamSourceChip { display: inline-flex; align-items: center; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; vertical-align: 1px; }
+
+/* YouTube Music: web window and token sign-in (13.6). */
+.ytConnectRow .secondaryAction { height: 38px; gap: 6px; }
+.ytInlineLink { justify-self: start; padding: 0; border: 0; background: none; color: var(--accent); font-size: 12px; text-align: left; cursor: pointer; }
+.ytInlineLink:hover { text-decoration: underline; }
+.ytWebNow { display: flex; align-items: center; gap: 14px; max-width: 640px; padding: 12px 14px 12px 12px; border: 1px solid var(--border); border-radius: var(--surface-radius); background: var(--panel); }
+.ytWebNow .cover, .ytWebNow .cover.md { flex: none; width: 56px; height: 56px; border-radius: 8px; }
+.ytWebNow > div { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.ytWebNow small { color: var(--faint); font-size: 11px; font-weight: 500; }
+.ytWebNow strong, .ytWebNow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ytWebNow strong { font-size: 14px; font-weight: 600; }
+.ytWebNow span { color: var(--muted); font-size: 12px; }
+.ytWebNow .secondaryAction { flex: none; gap: 6px; }
+.ytTokenHelp { color: var(--muted); font-size: 13px; }
+.ytTokenHelp summary { width: fit-content; color: var(--accent); cursor: pointer; }
+.ytTokenHelp ol { margin: 8px 0 6px; padding-left: 20px; line-height: 1.6; }
+.ytTokenHelp p { margin: 0; }
+.ytTokenInput { width: 100%; min-height: 72px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--field, var(--panel)); color: var(--text); font: 12px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; resize: vertical; }
+.ytTokenInput:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ytTokenRemember { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: 12px; line-height: 1.45; cursor: pointer; }
+.ytTokenRemember input { margin-top: 2px; accent-color: var(--accent); }

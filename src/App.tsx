@@ -1,7 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { ArrowLeft, ArrowRight, AudioLines, CheckCircle2, PanelRight, Quote, RefreshCw, Search, SidebarIcon, X } from "lucide-react";
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { Sidebar } from "./components/Sidebar";
 import { RouteStage } from "./components/RouteStage";
 import { PlayerBar } from "./components/PlayerBar";
@@ -43,6 +42,14 @@ import { installMouseNavigation, navigation, useNavigation } from "./lib/navigat
 import { toggleAudioTrackFavorite } from "./lib/favoriteActions";
 import { LibraryActionsProvider, errorMessage, type NoticeTone } from "./lib/LibraryContext";
 import { t } from "./lib/i18n";
+import { mediaSrc } from "./lib/media";
+import { installDiscordPresence } from "./lib/discordPresence";
+import { installYtRadio, startYtRadio } from "./lib/ytRadio";
+import { pinStore, usePins, type Pin } from "./lib/pins";
+import { hostPlayback, playbackSignature, songFromPlayback, youtubeMatch } from "./lib/roomSources";
+import { installYtWeb, ytWeb } from "./lib/ytWeb";
+import { isYtMusicTrack, resolveYtStream, ytTrack, ytVideoId } from "./lib/ytmusic";
+import { YouTubeMusicView } from "./views/YouTubeMusicView";
 
 function streamTrackFromPlayback(playback: RoomPlaybackState, streamUrl: string): Track {
   const title = playback.title || t("Host stream");
@@ -134,9 +141,7 @@ function App() {
     return saved === "lyrics" || saved === "queue" ? saved : "closed";
   });
   const [queueModalOpen, setQueueModalOpen] = useState(false);
-  const [pinnedAlbums, setPinnedAlbums] = useState<string[]>(() => {
-    try { const stored = JSON.parse(localStorage.getItem("loavy.pinnedAlbums") || "[]"); return Array.isArray(stored) ? stored.filter((item): item is string => typeof item === "string") : []; } catch { return []; }
-  });
+  const pins = usePins();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ message: string; tone: NoticeTone } | null>(null);
   const [roomHostRunning, setRoomHostRunning] = useState(false);
@@ -154,6 +159,12 @@ function App() {
   useEffect(installSpotify, []);
   useEffect(() => { spotify.setOffline(offlineMode); }, [offlineMode]);
   useEffect(() => {
+    const disposeRadio = installYtRadio();
+    const disposePresence = installDiscordPresence();
+    const disposeWeb = installYtWeb();
+    return () => { disposeRadio(); disposePresence(); disposeWeb(); };
+  }, []);
+  useEffect(() => {
     document.documentElement.dataset.glass = glass && !highContrast ? "on" : "off";
     document.documentElement.dataset.native = hasNativeWindow() ? "true" : "false";
     document.documentElement.style.setProperty("--glass-opacity", String(glassOpacity / 100));
@@ -169,7 +180,6 @@ function App() {
     return () => media.removeEventListener("change", update);
   }, []);
   useEffect(() => { localStorage.setItem("loavy.listeningPanel", inspectorMode); }, [inspectorMode]);
-  useEffect(() => { localStorage.setItem("loavy.pinnedAlbums", JSON.stringify(pinnedAlbums)); }, [pinnedAlbums]);
 
   function toggleQueue() {
     if (wideLayout) setInspectorMode((mode) => mode === "queue" ? "closed" : "queue");
@@ -262,7 +272,10 @@ function App() {
       if (!detail) return;
       setRoomHostRunning(detail.hostRunning);
       audioEngine.setTransitionBlocked(detail.hostRunning || detail.client.connected);
-      spotify.setRoomBlocked(detail.hostRunning || detail.client.connected);
+      // The host may play Spotify in a Jam (listeners follow in their own
+      // Spotify, or on YouTube Music); listeners can't start it themselves.
+      spotify.setRoomBlocked(detail.client.connected);
+      spotify.setRoomHosting(detail.hostRunning);
       roomClientStatusRef.current = detail.client;
       audioEngine.setLocalControlBlocked(detail.client.connected && !detail.client.allowGuestControl, () => {
         setError(t("The host does not allow guests to change songs."));
@@ -275,6 +288,7 @@ function App() {
       audioEngine.setLocalControlBlocked(false);
       audioEngine.setTransitionBlocked(false);
       spotify.setRoomBlocked(false);
+      spotify.setRoomHosting(false);
     };
   }, []);
 
@@ -288,7 +302,9 @@ function App() {
         return;
       }
       const current = audioEngine.snapshot().current;
-      const send = current && !/^https?:\/\//i.test(current.path)
+      // YouTube Music songs travel as a song ID: everyone fetches it from
+      // YouTube, so nothing has to be uploaded to the host.
+      const send = current && !isYtMusicTrack(current) && !/^https?:\/\//i.test(current.path)
         ? api.sendGuestTrack(detail, current.path)
         : api.sendGuestPlaybackState(detail);
       send.catch((err) => setError(String(err)));
@@ -303,33 +319,77 @@ function App() {
     let syncRevision = 0;
     let disconnectReason: string | null = null;
 
-    async function syncToRoomPlayback(playback: RoomPlaybackState, receivedTrack?: Track) {
+    async function hostStreamTrack(playback: RoomPlaybackState): Promise<Track | null> {
+      let client = roomClientStatusRef.current;
+      if (!client.host || !client.port) {
+        const status = await api.getRoomClientStatus();
+        client = { connected: status.connected, allowGuestControl: status.allowGuestControl, host: status.host || null, port: status.port || null };
+        roomClientStatusRef.current = client;
+        audioEngine.setLocalControlBlocked(client.connected && !client.allowGuestControl);
+      }
+      if (!playback.streamPath || !client.host || !client.port) return null;
+      const host = client.host.includes(":") ? `[${client.host}]` : client.host;
+      return streamTrackFromPlayback(playback, `http://${host}:${client.port}${playback.streamPath}`);
+    }
+
+    async function syncToRoomPlayback(incoming: RoomPlaybackState, receivedTrack?: Track) {
       if (disposed) return;
       const revision = ++syncRevision;
+      const receivedAt = Date.now();
+      let playback = incoming;
+      const stale = () => disposed || revision !== syncRevision;
       try {
+        // Spotify: follow along in this listener's own Spotify when it can
+        // play there, otherwise play the same song from YouTube Music.
+        if (playback.source === "spotify" && playback.spotifyUri && !receivedTrack) {
+          const followed = await spotify.syncFromRoom({ uri: playback.spotifyUri, positionMs: playback.positionMs + (playback.playing ? Date.now() - receivedAt : 0), playing: playback.playing });
+          if (stale()) return;
+          if (followed) { setError(null); return; }
+          const videoId = await youtubeMatch(playback);
+          if (stale()) return;
+          if (!videoId) {
+            setError(t("The host is playing “{0}” on Spotify. Connect Spotify in Loavy (Premium) to listen along.", playback.title || t("a song")));
+            return;
+          }
+          playback = { ...playback, source: "ytmusic", videoId, streamPath: null };
+        } else {
+          spotify.leaveRoomSync();
+        }
+
         const current = audioEngine.snapshot().current;
-        let track = receivedTrack
+        let track: Track | null = receivedTrack ?? null;
+        if (!track && playback.source === "ytmusic" && playback.videoId) {
+          if (current && isYtMusicTrack(current) && ytVideoId(current) === playback.videoId) {
+            track = current;
+          } else {
+            // Fetch the song from YouTube first (fast, and spares the host's
+            // upload); the host's copy is the fallback.
+            try {
+              await resolveYtStream(playback.videoId);
+              track = ytTrack(songFromPlayback(playback, playback.videoId));
+            } catch (err) {
+              if (stale()) return;
+              track = await hostStreamTrack(playback);
+              if (!track) throw err;
+            }
+            if (stale()) return;
+          }
+        }
+        track = track
           || (current && trackMatchesPlayback(current, playback) ? current : null)
           || await api.findRoomPlaybackTrack(playback);
-        if (disposed || revision !== syncRevision) return;
+        if (stale()) return;
         if (!track) {
-          let client = roomClientStatusRef.current;
-          if (!client.host || !client.port) {
-            const status = await api.getRoomClientStatus();
-            if (disposed || revision !== syncRevision) return;
-            client = { connected: status.connected, allowGuestControl: status.allowGuestControl, host: status.host || null, port: status.port || null };
-            roomClientStatusRef.current = client;
-            audioEngine.setLocalControlBlocked(client.connected && !client.allowGuestControl);
-          }
-          if (!playback.streamPath || !client.host || !client.port) {
+          track = await hostStreamTrack(playback);
+          if (stale()) return;
+          if (!track) {
             setError(t("Room sync could not find \"{0}\" in your local library, and the host did not provide a stream.", playback.title || "the current track"));
             return;
           }
-          const host = client.host.includes(":") ? `[${client.host}]` : client.host;
-          track = streamTrackFromPlayback(playback, `http://${host}:${client.port}${playback.streamPath}`);
         }
         setError(null);
-        await audioEngine.syncToRoomPlayback(track, playback);
+        const late = playback.playing ? Date.now() - receivedAt : 0;
+        await audioEngine.syncToRoomPlayback(track, { ...playback, positionMs: playback.positionMs + late });
       } catch (err) {
         if (!disposed && revision === syncRevision) setError(String(err));
       }
@@ -387,22 +447,12 @@ function App() {
       if (broadcasting) { pendingBroadcast = true; return; }
       window.clearTimeout(timer);
       broadcasting = true;
-      const snapshot = audioEngine.snapshot();
-      if (snapshot.current) {
-        const signature = `${snapshot.current.path}:${snapshot.playing ? 1 : 0}:${Math.round(snapshot.position)}`;
+      const playback = hostPlayback(audioEngine.snapshot());
+      if (playback) {
+        const signature = playbackSignature(playback);
         if (signature !== lastSignature) {
           try {
-            await api.broadcastRoomPlaybackState({
-              trackId: snapshot.current.id,
-              title: displayTrackTitle(snapshot.current),
-              artist: displayArtist(snapshot.current.artist),
-              album: displayAlbum(snapshot.current.album),
-              coverPath: snapshot.current.coverPath,
-              durationMs: Math.round(snapshot.duration || snapshot.current.durationMs || 0) || null,
-              positionMs: Math.round(snapshot.position),
-              playing: snapshot.playing,
-              hostTimestampMs: Date.now()
-            });
+            await api.broadcastRoomPlaybackState(playback);
             lastSignature = signature;
           } catch {
             // Room sync is best-effort; the Room panel shows explicit server errors.
@@ -418,10 +468,30 @@ function App() {
       timer = window.setTimeout(() => void broadcast(), 40);
     }
     window.addEventListener("loavy:local-playback-changed", onPlaybackChange);
+    // Spotify changes (another song, pause) reach listeners right away too.
+    let lastSpotify = "";
+    const unsubscribeSpotify = spotify.subscribe(() => {
+      const sp = spotify.get();
+      const key = `${sp.active}:${sp.playback?.item?.uri}:${sp.playback?.is_playing}:${sp.playback?.progress_ms}`;
+      if (key === lastSpotify) return;
+      lastSpotify = key;
+      onPlaybackChange();
+    });
+    // The YouTube Music window too (song changes and play/pause).
+    let lastWeb = "";
+    const unsubscribeWeb = ytWeb.subscribe(() => {
+      const now = ytWeb.get().now;
+      const key = `${now?.videoId}:${now?.playing}`;
+      if (key === lastWeb) return;
+      lastWeb = key;
+      onPlaybackChange();
+    });
     void broadcast();
     return () => {
       disposed = true;
       window.clearTimeout(timer);
+      unsubscribeSpotify();
+      unsubscribeWeb();
       window.removeEventListener("loavy:local-playback-changed", onPlaybackChange);
     };
   }, [roomHostRunning]);
@@ -722,6 +792,7 @@ function App() {
     home: t("Home"),
     stats: t("Listening stats"),
     spotify: t("Spotify"),
+    ytmusic: t("YouTube Music"),
     songs: t("Songs"),
     albums: t("Albums"),
     artists: t("Artists"),
@@ -740,6 +811,7 @@ function App() {
     if (activeView === "home") return <HomeView tracks={tracks} albums={albums} onNavigate={setActiveView} />;
     if (activeView === "stats") return <StatsView tracks={tracks} />;
     if (activeView === "spotify") return <SpotifyView />;
+    if (activeView === "ytmusic") return <YouTubeMusicView offline={offlineMode} />;
     if (activeView === "albums") {
       return (
         <AlbumsView
@@ -816,8 +888,8 @@ function App() {
         tracks={filteredTracks}
         title={title}
         onOpenSettings={() => setActiveView("settings")}
-        pinned={collectionFilter?.type === "album" && pinnedAlbums.includes(collectionFilter.value)}
-        onTogglePin={collectionFilter?.type === "album" ? () => setPinnedAlbums((current) => current.includes(collectionFilter.value) ? current.filter((name) => name !== collectionFilter.value) : [...current, collectionFilter.value]) : undefined}
+        pinned={collectionFilter?.type === "album" && pins.some((pin) => pin.kind === "album" && pin.key === collectionFilter.value)}
+        onTogglePin={collectionFilter?.type === "album" ? () => toggleAlbumPin(collectionFilter.value) : undefined}
         collectionFilter={collectionFilter}
         onClearCollectionFilter={() => setCollectionFilter(null)}
         emptyKind={activeView === "favorites" ? "favorites" : activeView === "recent" ? "recent" : deferredQuery ? "search" : "library"}
@@ -827,6 +899,24 @@ function App() {
 
   function selectView(view: ViewKey) {
     setActiveView(view);
+  }
+
+  function toggleAlbumPin(title: string) {
+    const album = albums.find((item) => item.title === title);
+    pinStore.toggle({ kind: "album", key: title, title, subtitle: album?.artist || null, cover: album?.coverPath || null });
+  }
+
+  function openPin(pin: Pin) {
+    const route = navigation.current();
+    if (pin.kind === "album") openAlbum(pin.key);
+    else if (pin.kind === "playlist") navigation.navigate({ ...route, view: "playlists", playlist: pin.key, collection: null, folder: null });
+    else if (pin.kind === "ytplaylist") navigation.navigate({ ...route, view: "ytmusic", playlist: pin.key, collection: null, folder: null });
+    else if (pin.kind === "ytsong" && pin.song) startYtRadio(pin.song);
+    else if (pin.kind === "song") {
+      const track = tracks.find((item) => String(item.id) === pin.key);
+      if (track) void audioEngine.playTrack(track, [track], 0);
+      else notify(t("“{0}” is no longer in your library.", pin.title), "error");
+    }
   }
 
   const libraryActions = useMemo(() => ({
@@ -873,7 +963,7 @@ function App() {
           </div>
           <WindowControls />
         </header>
-      <Sidebar active={activeView} onSelect={selectView} compact={compactSidebar} albums={albums} pinnedAlbums={pinnedAlbums} currentAlbum={collectionFilter?.type === "album" ? collectionFilter.value : null} onOpenAlbum={openAlbum} onSearch={focusSearch} counts={navigationCounts} />
+      <Sidebar active={activeView} onSelect={selectView} compact={compactSidebar} albums={albums} currentAlbum={collectionFilter?.type === "album" ? collectionFilter.value : null} currentPlaylist={nav.route.playlist} onOpenAlbum={openAlbum} onOpenPin={openPin} onSearch={focusSearch} counts={navigationCounts} />
       <main className="mainPane">
         {error && <div className="errorBanner" role="alert"><span>{error}</span><button onClick={() => setError(null)} aria-label={t("Dismiss error")}><X size={16} /></button></div>}
         <div className="contentArea">
@@ -906,5 +996,5 @@ export default App;
 
 function AppAtmosphere() {
   const cover = useAudioSelector((state) => state.current?.coverPath);
-  return <div className={`appAtmosphere${cover ? " hasArtwork" : ""}`} aria-hidden="true" style={cover ? { backgroundImage: `url(${JSON.stringify(convertFileSrc(cover))})` } : undefined} />;
+  return <div className={`appAtmosphere${cover ? " hasArtwork" : ""}`} aria-hidden="true" style={cover ? { backgroundImage: `url(${JSON.stringify(mediaSrc(cover))})` } : undefined} />;
 }

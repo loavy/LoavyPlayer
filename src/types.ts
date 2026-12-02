@@ -78,6 +78,7 @@ export type ViewKey =
   | "home"
   | "stats"
   | "spotify"
+  | "ytmusic"
   | "songs"
   | "albums"
   | "artists"
@@ -91,6 +92,53 @@ export type ViewKey =
   | "settings";
 
 export type RepeatMode = "off" | "all" | "one";
+
+/** A song on YouTube Music. */
+export type YtMusicTrack = {
+  videoId: string;
+  title: string;
+  artists: string[];
+  album?: string | null;
+  durationMs?: number | null;
+  thumbnail?: string | null;
+};
+
+export type YtMusicPlaylist = {
+  id: string;
+  title: string;
+  subtitle?: string | null;
+  thumbnail?: string | null;
+  count?: number | null;
+};
+
+export type YtMusicPlaylistDetail = {
+  id: string;
+  title: string;
+  tracks: YtMusicTrack[];
+};
+
+export type StreamedAudio = {
+  path: string;
+  bytes: number;
+};
+
+export type DiscordPresenceUpdate = {
+  clientId: string;
+  title: string;
+  artist?: string | null;
+  album?: string | null;
+  coverUrl?: string | null;
+  durationMs?: number | null;
+  positionMs?: number | null;
+  linkUrl?: string | null;
+  linkLabel?: string | null;
+};
+
+export type DiscordPresenceStatus = {
+  connected: boolean;
+  message?: string | null;
+  showing?: string | null;
+};
 
 export type DownloadSource = "spotify" | "web";
 
@@ -243,6 +291,10 @@ export type RoomPlaybackState = {
   positionMs: number;
   playing: boolean;
   hostTimestampMs: number;
+  /** Where the song comes from. Older Loavy versions leave it out. */
+  source?: "local" | "ytmusic" | "spotify" | null;
+  videoId?: string | null;
+  spotifyUri?: string | null;
 };
 
 export type TrackLyrics = {

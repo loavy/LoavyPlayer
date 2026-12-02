@@ -179,6 +179,15 @@ pub struct RoomPlaybackState {
     pub position_ms: i64,
     pub playing: bool,
     pub host_timestamp_ms: i64,
+    /// Where the song comes from: "local", "ytmusic" or "spotify".
+    #[serde(default)]
+    pub source: Option<String>,
+    /// The YouTube Music song, so listeners can fetch it themselves.
+    #[serde(default)]
+    pub video_id: Option<String>,
+    /// The Spotify song, for listeners who play it in their own Spotify.
+    #[serde(default)]
+    pub spotify_uri: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

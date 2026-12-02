@@ -17,14 +17,17 @@ type State = {
   devices: SpotifyDevice[]; selectedDevice: string; playback: SpotifyPlayback | null; active: boolean;
   sdkState: "idle" | "loading" | "ready" | "unavailable"; sdkMessage: string | null; sdkDeviceId: string;
   roomBlocked: boolean; offline: boolean;
+  /** When `playback` was read, to estimate where the song is now. */
+  playbackAt: number;
 };
-const empty: State = { connected: false, connecting: false, disconnecting: false, busy: false, error: null, profile: null, playlists: [], playlistMore: false, selectedPlaylist: null, items: [], itemsMore: false, query: "", results: [], searching: false, resultsMore: false, devices: [], selectedDevice: "", playback: null, active: false, sdkState: "idle", sdkMessage: null, sdkDeviceId: "", roomBlocked: false, offline: false };
+const empty: State = { connected: false, connecting: false, disconnecting: false, busy: false, error: null, profile: null, playlists: [], playlistMore: false, selectedPlaylist: null, items: [], itemsMore: false, query: "", results: [], searching: false, resultsMore: false, devices: [], selectedDevice: "", playback: null, active: false, sdkState: "idle", sdkMessage: null, sdkDeviceId: "", roomBlocked: false, offline: false, playbackAt: 0 };
 let state = empty;
 const listeners = new Set<() => void>();
 let generation = 0, searchGeneration = 0, collectionGeneration = 0, itemOffset = 0;
 let searchOffset = 0;
 let refreshTask: Promise<void> | null = null, lastPolled = 0;
 let sdk: SDKPlayer | null = null, sdkScriptPromise: Promise<void> | null = null;
+let hostingRoom = false, roomSyncBusy = false, roomSyncFailedAt = 0;
 function update(patch: Partial<State>) { state = { ...state, ...patch }; listeners.forEach(listener => listener()); }
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 function requireOnline() { if (state.offline) throw new Error(t("Turn off Offline mode in Settings to use Spotify.")); if (!state.connected) throw new Error(t("Connect your Spotify account first.")); }
@@ -54,7 +57,7 @@ async function refresh(includeDevices = false) {
     try {
       const [playback, devices] = await Promise.all([request<SpotifyPlayback | null>("/me/player"), includeDevices ? request<{ devices: SpotifyDevice[] }>("/me/player/devices") : Promise.resolve(null)]);
       if (revision !== generation) return;
-      update({ playback, ...(devices ? { devices: devices.devices.filter(device => !!device.id) } : {}) });
+      update({ playback, playbackAt: Date.now(), ...(devices ? { devices: devices.devices.filter(device => !!device.id) } : {}) });
       if (playback?.is_playing && state.active && audioEngine.snapshot().playing) void audioEngine.toggle();
     } catch (error) { if (revision === generation) update({ error: message(error) }); }
   })();
@@ -170,7 +173,7 @@ export const spotify = {
   async pause() { await action(async () => { requirePlayback(); await request("/me/player/pause?" + deviceQuery(true), "PUT"); update({ playback: state.playback ? { ...state.playback, is_playing: false } : null }); await refresh(); }); },
   async toggle() { if (state.playback?.is_playing) await this.pause(); else await this.play(); },
   async skip(direction: "next" | "previous") { await action(async () => { requirePlayback(); await request(`/me/player/${direction}?` + deviceQuery(true), "POST"); await refresh(); }); },
-  async seek(position: number) { await action(async () => { requirePlayback(); const ms = Math.max(0, Math.min(state.playback?.item?.duration_ms || 0, Math.round(position))); await request(`/me/player/seek?position_ms=${ms}&` + deviceQuery(true), "PUT"); update({ playback: state.playback ? { ...state.playback, progress_ms: ms } : null }); }); },
+  async seek(position: number) { await action(async () => { requirePlayback(); const ms = Math.max(0, Math.min(state.playback?.item?.duration_ms || 0, Math.round(position))); await request(`/me/player/seek?position_ms=${ms}&` + deviceQuery(true), "PUT"); update({ playback: state.playback ? { ...state.playback, progress_ms: ms } : null, playbackAt: Date.now() }); }); },
   async volume(percent: number) { await action(async () => { requirePlayback(); await request(`/me/player/volume?volume_percent=${Math.round(Math.max(0, Math.min(100, percent)))}&` + deviceQuery(true), "PUT"); await refresh(); }); },
   async transfer() { await action(async () => { requirePlayback(); const id = state.selectedDevice; if (!id) throw new Error(t("Choose a Spotify device first.")); await request("/me/player", "PUT", { device_ids: [id], play: false }); update({ active: true }); await refresh(true); }); },
   async open(url = "https://open.spotify.com") { try { await invoke("spotify_open", { url }); } catch (error) { update({ error: message(error) }); } },
@@ -206,15 +209,65 @@ export const spotify = {
       update({ sdkState: "unavailable", sdkMessage: detail, sdkDeviceId: "" });
     }
   },
+  /** While hosting a Jam, Spotify is read more often so listeners follow song changes quickly. */
+  setRoomHosting(hosting: boolean) { hostingRoom = hosting; },
+  /** A Jam listener follows the host's Spotify song in their own Spotify.
+   * Returns false when this Spotify can't play it (not connected, no device,
+   * not Premium), so the Jam can use another source. */
+  async syncFromRoom(target: { uri: string; positionMs: number; playing: boolean }): Promise<boolean> {
+    if (!state.connected || state.offline) return false;
+    // After a refusal (no Premium, device gone) the Jam uses YouTube Music
+    // for a while instead of asking Spotify again every update.
+    if (Date.now() - roomSyncFailedAt < 30_000) return false;
+    if (roomSyncBusy) return true;
+    const deviceId = state.selectedDevice || state.playback?.device?.id || state.sdkDeviceId;
+    if (!deviceId) return false;
+    const device = `device_id=${encodeURIComponent(deviceId)}`;
+    const current = state.playback;
+    const sameSong = current?.item?.uri === target.uri;
+    const position = Math.max(0, Math.round(target.positionMs));
+    roomSyncBusy = true;
+    try {
+      if (!sameSong || (target.playing && !current?.is_playing)) {
+        audioEngine.pauseForRoom();
+        if (deviceId === state.sdkDeviceId && sdk) await sdk.activateElement();
+        await request(`/me/player/play?${device}`, "PUT", { uris: [target.uri], position_ms: position });
+        if (!target.playing) await request(`/me/player/pause?${device}`, "PUT");
+      } else if (!target.playing && current?.is_playing) {
+        await request(`/me/player/pause?${device}`, "PUT");
+      } else if (target.playing && Math.abs(estimatedPosition() - position) > 3_000) {
+        await request(`/me/player/seek?position_ms=${position}&${device}`, "PUT");
+      } else {
+        return true;
+      }
+      update({ active: true });
+      await refresh();
+      return true;
+    } catch {
+      roomSyncFailedAt = Date.now();
+      return false;
+    } finally {
+      roomSyncBusy = false;
+    }
+  },
+  /** Stops following a Jam in Spotify (the Jam moved on to another source). */
+  leaveRoomSync() { if (state.active) void pauseForLocal(); },
   setRoomBlocked(blocked: boolean) { if (blocked === state.roomBlocked) return; if (blocked) void pauseForLocal(); update({ roomBlocked: blocked }); },
   setOffline(offline: boolean) { if (offline === state.offline) return; if (offline) void pauseForLocal(); update({ offline }); },
   returnToLocal() { void pauseForLocal(); },
 };
+/** Where the Spotify song is now, from the last read. */
+export function estimatedPosition() {
+  const playback = state.playback;
+  if (!playback) return 0;
+  const elapsed = playback.is_playing ? Date.now() - state.playbackAt : 0;
+  return Math.min(playback.item?.duration_ms || Infinity, playback.progress_ms + Math.max(0, elapsed));
+}
 export const useSpotify = () => useSyncExternalStore(spotify.subscribe, spotify.get, spotify.get);
 export function installSpotify() {
   void spotify.initialize();
   const unsubscribe = audioEngine.subscribe(() => { if (state.active && audioEngine.snapshot().playing) void pauseForLocal(); });
-  const timer = window.setInterval(() => { if (!state.connected || state.offline || Date.now() - lastPolled < (document.hidden ? 30_000 : 8_000)) return; lastPolled = Date.now(); void refresh(); }, 2000);
+  const timer = window.setInterval(() => { if (!state.connected || state.offline || Date.now() - lastPolled < (hostingRoom && state.active ? 2_500 : document.hidden ? 30_000 : 8_000)) return; lastPolled = Date.now(); void refresh(); }, 2000);
   return () => { unsubscribe(); clearInterval(timer); };
 }
 type SDKPlayer = { connect(): Promise<boolean>; disconnect(): void; activateElement(): Promise<void>; addListener(name: string, callback: (event: any) => void): boolean };
