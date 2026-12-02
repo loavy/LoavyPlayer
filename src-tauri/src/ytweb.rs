@@ -1,167 +1,235 @@
-//! YouTube Music on the web, in a Loavy window.
+//! Signing in to YouTube Music with Google, inside Loavy.
 //!
-//! The window shows music.youtube.com itself (sign-in, private playlists,
-//! everything the website does). A small script in that page writes what is
-//! playing into a short-lived cookie; Loavy reads it back so Jams and the
-//! Discord status can follow the website. The page gets no access to Loavy.
+//! A small Google sign-in window opens. When Google sends it back to
+//! music.youtube.com, Loavy reads the YouTube cookies from Loavy's own cookie
+//! store, closes the window and uses them for the home page, playlists and
+//! library. The store keeps the Google session (like a browser does), so a
+//! later sign-in is a single click, and when Google renews its cookies Loavy
+//! loads YouTube Music in a hidden window to pick up the new ones. The
+//! YouTube Music website itself is never shown.
 
-use serde::Serialize;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use std::time::Duration;
 
-pub const WEB_LABEL: &str = "ytmusic-web";
-const WEB_URL: &str = "https://music.youtube.com/";
-const NOW_PLAYING_COOKIE: &str = "loavy_np";
+use tauri::webview::cookie::Cookie;
+use tauri::webview::PageLoadEvent;
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
-/// Runs in the YouTube Music page. Reads the player and stores a summary in
-/// the `loavy_np` cookie (20 seconds long, so it disappears when the page is
-/// gone).
-const NOW_PLAYING_SCRIPT: &str = r#"(() => {
-  if (location.hostname !== "music.youtube.com" || window.__loavyNowPlaying) return;
-  window.__loavyNowPlaying = true;
-  const read = () => {
-    try {
-      const video = document.querySelector("video");
-      const player = document.getElementById("movie_player");
-      const data = player && typeof player.getVideoData === "function" ? player.getVideoData() : null;
-      const meta = navigator.mediaSession && navigator.mediaSession.metadata;
-      const artwork = meta && meta.artwork && meta.artwork.length ? meta.artwork[meta.artwork.length - 1].src : "";
-      const id = (data && data.video_id) || new URLSearchParams(location.search).get("v") || "";
-      const state = video && id ? {
-        v: id,
-        t: (meta && meta.title) || (data && data.title) || "",
-        a: (meta && meta.artist) || (data && data.author) || "",
-        al: (meta && meta.album) || "",
-        c: artwork,
-        d: isFinite(video.duration) ? Math.round(video.duration * 1000) : 0,
-        p: Math.round((video.currentTime || 0) * 1000),
-        s: !video.paused && !video.ended ? 1 : 0,
-        at: Date.now()
-      } : { v: "", at: Date.now() };
-      const value = encodeURIComponent(JSON.stringify(state));
-      if (value.length > 3500) return;
-      document.cookie = "loavy_np=" + value + "; path=/; max-age=20; SameSite=Lax; Secure";
-    } catch (error) {}
-  };
-  window.setInterval(read, 1000);
-  for (const type of ["play", "pause", "seeked", "ended", "loadedmetadata"]) document.addEventListener(type, read, true);
-})();"#;
+const LOGIN_LABEL: &str = "ytmusic-login";
+const REFRESH_LABEL: &str = "ytmusic-refresh";
+const LOGIN_URL: &str =
+    "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://music.youtube.com/";
+const ADD_ACCOUNT_URL: &str =
+    "https://accounts.google.com/AddSession?service=youtube&continue=https://music.youtube.com/";
+const HOME_URL: &str = "https://music.youtube.com/";
+const REFRESH_TIMEOUT: Duration = Duration::from_secs(40);
 
-fn web_window(app: &AppHandle) -> Option<WebviewWindow> {
-    app.get_webview_window(WEB_LABEL)
-}
-
-/// Opens (or brings back) the YouTube Music window.
-#[tauri::command]
-pub async fn ytweb_open(app: AppHandle) -> Result<(), String> {
-    if let Some(window) = web_window(&app) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-        return Ok(());
-    }
-    let url = WEB_URL
-        .parse()
-        .map_err(|_| "Loavy could not open YouTube Music.".to_string())?;
-    WebviewWindowBuilder::new(&app, WEB_LABEL, WebviewUrl::External(url))
-        .title("YouTube Music · Loavy")
-        .inner_size(1180.0, 800.0)
-        .min_inner_size(420.0, 400.0)
-        .initialization_script(NOW_PLAYING_SCRIPT)
-        .build()
-        .map_err(|_| "Loavy could not open the YouTube Music window.".to_string())?;
-    Ok(())
-}
-
-#[tauri::command]
-pub fn ytweb_close(app: AppHandle) {
-    if let Some(window) = web_window(&app) {
-        let _ = window.close();
-    }
-}
-
-/// Plays or pauses the website's player.
-#[tauri::command]
-pub fn ytweb_control(app: AppHandle, action: String) -> Result<(), String> {
-    let Some(window) = web_window(&app) else {
-        return Ok(());
-    };
-    let script = match action.as_str() {
-        "pause" => "document.querySelector('video')?.pause()",
-        "play" => "document.querySelector('video')?.play()",
-        _ => return Err("Unknown action.".into()),
-    };
-    window.eval(script).map_err(|error| error.to_string())
-}
-
-/// Cookies the webview keeps for an address. All Loavy windows share one
-/// cookie store, so the main window can read them when the YouTube Music
-/// window is closed.
-async fn cookies(app: &AppHandle, url: &str) -> Result<Vec<(String, String)>, String> {
-    let window = web_window(app)
+/// All cookies in Loavy's store (every Loavy window shares it). Reading
+/// waits for the window's thread, so it runs off this one.
+async fn all_cookies(app: &AppHandle, label: &str) -> Result<Vec<Cookie<'static>>, String> {
+    let window = app
+        .get_webview_window(label)
         .or_else(|| app.get_webview_window("main"))
         .ok_or_else(|| "Loavy's window is not ready.".to_string())?;
-    let url: tauri::Url = url.parse().map_err(|_| "bad address".to_string())?;
-    // Reading cookies waits for the window's thread, so it runs off this one.
     tauri::async_runtime::spawn_blocking(move || {
-        window
-            .cookies_for_url(url)
-            .map(|cookies| {
-                cookies
-                    .into_iter()
-                    .map(|cookie| (cookie.name().to_string(), cookie.value().to_string()))
-                    .collect::<Vec<_>>()
-            })
-            .map_err(|error| error.to_string())
+        window.cookies().map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
-/// The YouTube cookies of the sign-in made in the YouTube Music window.
+fn is_youtube(domain: &str) -> bool {
+    domain == "youtube.com" || domain.ends_with(".youtube.com")
+}
+
+fn is_google(domain: &str) -> bool {
+    domain == "google.com" || domain.ends_with(".google.com")
+}
+
+/// The cookies a browser would send to music.youtube.com. The most specific
+/// domain wins when two share a name.
+fn youtube_jar(mut cookies: Vec<Cookie<'static>>) -> Vec<(String, String)> {
+    cookies.sort_by_key(|cookie| cookie.domain().unwrap_or_default().len());
+    let mut jar: Vec<(String, String)> = Vec::new();
+    for cookie in cookies {
+        let domain = cookie
+            .domain()
+            .unwrap_or_default()
+            .trim_start_matches('.')
+            .to_ascii_lowercase();
+        let (name, value) = (cookie.name(), cookie.value());
+        if !is_youtube(&domain) || name.is_empty() || value.contains(['\r', '\n', ';']) {
+            continue;
+        }
+        match jar.iter_mut().find(|(known, _)| known == name) {
+            Some(existing) => existing.1 = value.to_string(),
+            None => jar.push((name.to_string(), value.to_string())),
+        }
+    }
+    jar
+}
+
+fn signed_in(jar: &[(String, String)]) -> bool {
+    jar.iter()
+        .any(|(name, _)| name == "SAPISID" || name == "__Secure-3PAPISID")
+}
+
+/// The YouTube cookies of the Google sign-in made in Loavy.
 pub(crate) async fn youtube_cookies(app: &AppHandle) -> Result<Vec<(String, String)>, String> {
-    let cookies = cookies(app, WEB_URL).await?;
-    Ok(cookies
-        .into_iter()
-        .filter(|(name, value)| {
-            name != NOW_PLAYING_COOKIE && !name.is_empty() && !value.contains(['\r', '\n', ';'])
-        })
-        .collect())
+    Ok(youtube_jar(all_cookies(app, "main").await?))
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WebPlayback {
-    /// The YouTube Music window is open.
-    pub open: bool,
-    /// Loavy could read the page's state (false means Jams and Discord can't
-    /// follow the website on this computer).
-    pub readable: bool,
-    /// What the page reported, as it wrote it (URL-encoded JSON).
-    pub now: Option<String>,
+/// Closes the sign-in windows (when Loavy closes).
+pub fn close_windows(app: &AppHandle) {
+    close(app, LOGIN_LABEL);
+    close(app, REFRESH_LABEL);
 }
 
+fn close(app: &AppHandle, label: &str) {
+    if let Some(window) = app.get_webview_window(label) {
+        let _ = window.destroy();
+    }
+}
+
+/// Opens the Google sign-in. Returns at once; the interface hears
+/// `ytmusic://signed-in` when it worked and `ytmusic://sign-in-closed` when
+/// the window closes. `other_account` signs out of Google in Loavy first, so
+/// a different account can be chosen.
 #[tauri::command]
-pub async fn ytweb_state(app: AppHandle) -> Result<WebPlayback, String> {
-    if web_window(&app).is_none() {
-        return Ok(WebPlayback {
-            open: false,
-            readable: true,
-            now: None,
-        });
+pub async fn ytmusic_google_sign_in(
+    app: AppHandle,
+    other_account: Option<bool>,
+) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(LOGIN_LABEL) {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return Ok(());
     }
-    match cookies(&app, WEB_URL).await {
-        Ok(cookies) => Ok(WebPlayback {
-            open: true,
-            readable: true,
-            now: cookies
-                .into_iter()
-                .find(|(name, _)| name == NOW_PLAYING_COOKIE)
-                .map(|(_, value)| value),
-        }),
-        Err(_) => Ok(WebPlayback {
-            open: true,
-            readable: false,
-            now: None,
-        }),
+    let other_account = other_account.unwrap_or(false);
+    if other_account {
+        forget_google_session(&app).await?;
     }
+    let address = if other_account {
+        ADD_ACCOUNT_URL
+    } else {
+        LOGIN_URL
+    };
+    let url = address
+        .parse()
+        .map_err(|_| "Loavy could not open the Google sign-in.".to_string())?;
+    let (arrived, mut arrivals) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let window = WebviewWindowBuilder::new(&app, LOGIN_LABEL, WebviewUrl::External(url))
+        .title("Google · Loavy")
+        .inner_size(480.0, 720.0)
+        .min_inner_size(380.0, 520.0)
+        .center()
+        .on_page_load(move |_window, payload| {
+            if matches!(payload.event(), PageLoadEvent::Finished)
+                && payload.url().host_str() == Some("music.youtube.com")
+            {
+                let _ = arrived.send(());
+            }
+        })
+        .build()
+        .map_err(|_| "Loavy could not open the Google sign-in.".to_string())?;
+    let closed_app = app.clone();
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            let _ = closed_app.emit("ytmusic://sign-in-closed", ());
+        }
+    });
+    // Once Google is back on music.youtube.com, the cookies arrive a moment later.
+    let watcher = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while arrivals.recv().await.is_some() {
+            for _ in 0..10 {
+                if let Ok(cookies) = all_cookies(&watcher, LOGIN_LABEL).await {
+                    let jar = youtube_jar(cookies);
+                    if signed_in(&jar) && crate::ytmusic::use_google_cookies(jar) {
+                        let _ = watcher.emit("ytmusic://signed-in", ());
+                        close(&watcher, LOGIN_LABEL);
+                        return;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(700)).await;
+            }
+        }
+    });
+    Ok(())
+}
+
+/// Loads YouTube Music in a hidden window so Google renews its cookies, then
+/// returns the fresh ones.
+pub(crate) async fn refreshed_cookies(app: &AppHandle) -> Result<Vec<(String, String)>, String> {
+    close(app, REFRESH_LABEL);
+    let url = HOME_URL
+        .parse()
+        .map_err(|_| "Loavy could not renew the Google sign-in.".to_string())?;
+    let (arrived, mut arrivals) = tokio::sync::mpsc::unbounded_channel::<()>();
+    WebviewWindowBuilder::new(app, REFRESH_LABEL, WebviewUrl::External(url))
+        .title("YouTube Music")
+        .visible(false)
+        .focused(false)
+        .skip_taskbar(true)
+        .decorations(false)
+        .inner_size(1024.0, 768.0)
+        .on_page_load(move |_window, payload| {
+            if matches!(payload.event(), PageLoadEvent::Finished)
+                && payload.url().host_str() == Some("music.youtube.com")
+            {
+                let _ = arrived.send(());
+            }
+        })
+        .build()
+        .map_err(|_| "Loavy could not renew the Google sign-in.".to_string())?;
+    let loaded = matches!(
+        tokio::time::timeout(REFRESH_TIMEOUT, arrivals.recv()).await,
+        Ok(Some(()))
+    );
+    if loaded {
+        // The page's own start-up is what renews the cookies.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    let jar = all_cookies(app, REFRESH_LABEL).await.map(youtube_jar);
+    close(app, REFRESH_LABEL);
+    let jar = jar?;
+    if signed_in(&jar) {
+        Ok(jar)
+    } else {
+        Err(
+            "Your Google sign-in in Loavy has ended. Sign in with Google again in the Sign in tab."
+                .into(),
+        )
+    }
+}
+
+/// Signs Loavy's store out of Google and YouTube.
+async fn forget_google_session(app: &AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Loavy's window is not ready.".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let cookies = window.cookies().map_err(|error| error.to_string())?;
+        for cookie in cookies {
+            let domain = cookie
+                .domain()
+                .unwrap_or_default()
+                .trim_start_matches('.')
+                .to_ascii_lowercase();
+            if is_google(&domain) || is_youtube(&domain) {
+                window
+                    .delete_cookie(cookie)
+                    .map_err(|error| error.to_string())?;
+            }
+        }
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Signs out of Google in Loavy (the browser's own sign-in is untouched).
+#[tauri::command]
+pub async fn ytmusic_google_sign_out(app: AppHandle) -> Result<(), String> {
+    close(&app, LOGIN_LABEL);
+    forget_google_session(&app).await
 }

@@ -111,6 +111,33 @@ export type YtMusicPlaylist = {
   count?: number | null;
 };
 
+/** A card on a YouTube Music page (home, artist). */
+export type YtMusicCard = {
+  kind: "song" | "playlist" | "album" | "artist";
+  /** Video ID for songs, playlist ID for playlists and albums, channel for artists. */
+  id: string;
+  title: string;
+  subtitle?: string | null;
+  thumbnail?: string | null;
+  song?: YtMusicTrack | null;
+};
+
+export type YtMusicShelf = {
+  title: string;
+  cards: YtMusicCard[];
+  /** Songs shown as a list ("Quick picks", "Top songs"). */
+  list: boolean;
+  /** The whole shelf as a playlist, for "See all". */
+  morePlaylist?: string | null;
+};
+
+export type YtMusicPage = {
+  title?: string | null;
+  subtitle?: string | null;
+  thumbnail?: string | null;
+  shelves: YtMusicShelf[];
+};
+
 export type YtMusicPlaylistDetail = {
   id: string;
   title: string;

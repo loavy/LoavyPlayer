@@ -7,7 +7,7 @@
 **A local-first music player for Windows and Fedora Linux.**<br />
 Your files, your library, your listening room. No account, no cloud, no tracking.
 
-[![Version](https://img.shields.io/badge/version-13.6.0-a3adff?style=flat-square)](https://github.com/loavy/LoavyPlayer/releases)
+[![Version](https://img.shields.io/badge/version-13.7.0-a3adff?style=flat-square)](https://github.com/loavy/LoavyPlayer/releases)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-2d2438?style=flat-square&logo=windows&logoColor=white)](#-windows)
 [![Fedora](https://img.shields.io/badge/Fedora-43%2B-2d2438?style=flat-square&logo=fedora&logoColor=white)](#-fedora-linux)
 [![Tauri](https://img.shields.io/badge/Tauri-2-2d2438?style=flat-square&logo=tauri&logoColor=white)](https://v2.tauri.app/)

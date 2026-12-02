@@ -47,7 +47,6 @@ import { installDiscordPresence } from "./lib/discordPresence";
 import { installYtRadio, startYtRadio } from "./lib/ytRadio";
 import { pinStore, usePins, type Pin } from "./lib/pins";
 import { hostPlayback, playbackSignature, songFromPlayback, youtubeMatch } from "./lib/roomSources";
-import { installYtWeb, ytWeb } from "./lib/ytWeb";
 import { isYtMusicTrack, resolveYtStream, ytTrack, ytVideoId } from "./lib/ytmusic";
 import { YouTubeMusicView } from "./views/YouTubeMusicView";
 
@@ -161,8 +160,7 @@ function App() {
   useEffect(() => {
     const disposeRadio = installYtRadio();
     const disposePresence = installDiscordPresence();
-    const disposeWeb = installYtWeb();
-    return () => { disposeRadio(); disposePresence(); disposeWeb(); };
+    return () => { disposeRadio(); disposePresence(); };
   }, []);
   useEffect(() => {
     document.documentElement.dataset.glass = glass && !highContrast ? "on" : "off";
@@ -477,21 +475,11 @@ function App() {
       lastSpotify = key;
       onPlaybackChange();
     });
-    // The YouTube Music window too (song changes and play/pause).
-    let lastWeb = "";
-    const unsubscribeWeb = ytWeb.subscribe(() => {
-      const now = ytWeb.get().now;
-      const key = `${now?.videoId}:${now?.playing}`;
-      if (key === lastWeb) return;
-      lastWeb = key;
-      onPlaybackChange();
-    });
     void broadcast();
     return () => {
       disposed = true;
       window.clearTimeout(timer);
       unsubscribeSpotify();
-      unsubscribeWeb();
       window.removeEventListener("loavy:local-playback-changed", onPlaybackChange);
     };
   }, [roomHostRunning]);

@@ -1,4 +1,4 @@
-import { ArrowLeft, AudioLines, Download, Globe, KeyRound, Link2, ListEnd, ListStart, LoaderCircle, LogOut, Pause, Pin, Play, RefreshCw, RotateCcw, Search, Shuffle, X } from "lucide-react";
+import { ArrowLeft, AudioLines, Download, House, KeyRound, Link2, ListEnd, ListStart, LoaderCircle, LogOut, Pause, Pin, Play, RefreshCw, RotateCcw, Search, Shuffle, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { audioEngine } from "../lib/audioEngine";
 import { formatDuration } from "../lib/format";
@@ -18,17 +18,31 @@ import { language } from "../lib/i18n";
 import { Cover } from "../components/Cover";
 import { SegmentedTabs } from "../components/SegmentedTabs";
 import { Switch } from "../components/Switch";
-import { useYtWeb, ytWeb } from "../lib/ytWeb";
-import type { YtMusicPlaylist, YtMusicPlaylistDetail, YtMusicTrack } from "../types";
+import { listen } from "@tauri-apps/api/event";
+import type { YtMusicCard, YtMusicPage, YtMusicPlaylist, YtMusicPlaylistDetail, YtMusicShelf, YtMusicTrack } from "../types";
 
 const SUGGESTIONS = ["Lo-fi", "Pop", "Rock", "Funk", "Sertanejo", "MPB", "Rap", "Jazz", "Indie", "K-pop"];
 
 type Results = { query: string; songs: YtMusicTrack[] };
-type Tab = "search" | "library" | "web" | "signin";
+type Tab = "home" | "search" | "library" | "signin";
 
 /** Remembered while the app is open. */
 let lastResults: Results | null = null;
-let lastTab: Tab = "search";
+let lastTab: Tab = "home";
+/** The home page, kept while the app is open (refreshed after half an hour). */
+let homeCache: { source: string | null; page: YtMusicPage; at: number } | null = null;
+const HOME_FRESH_MS = 30 * 60_000;
+/** Artist pages already opened. */
+const artistCache = new Map<string, YtMusicPage>();
+/** Titles and covers of pages opened from a card, shown while they load. */
+const summaries = new Map<string, { title: string; thumbnail: string | null }>();
+/** Playlists opened from a pasted link (these are listed under "Opened from links"). */
+const linkOpened = new Set<string>();
+
+/** The account Loavy is signed in with for YouTube Music, if any. */
+function signedInSource() {
+  return storedLibrary()?.browser ?? null;
+}
 
 function downloadLinks(links: string[], cookiesFromBrowser?: string | null) {
   window.dispatchEvent(new CustomEvent("loavy:download-links", { detail: { links, cookiesFromBrowser: cookiesFromBrowser || null } }));
@@ -54,6 +68,7 @@ export function YouTubeMusicView({ offline }: { offline: boolean }) {
     setTab(next);
   }
 
+  if (playlistId?.startsWith("artist:")) return <YtArtistPage key={playlistId} id={playlistId.slice(7)} offline={offline} />;
   if (playlistId) return <YtPlaylistPage key={playlistId} id={playlistId} offline={offline} />;
 
   return (
@@ -71,18 +86,18 @@ export function YouTubeMusicView({ offline }: { offline: boolean }) {
         onChange={changeTab}
         panelId="ytmusic-panel"
         options={[
+          { value: "home", label: t("Home"), icon: <House size={14} /> },
           { value: "search", label: t("Search"), icon: <Search size={14} /> },
           { value: "library", label: t("Your playlists"), icon: <AudioLines size={14} /> },
-          { value: "web", label: t("Web"), icon: <Globe size={14} /> },
           { value: "signin", label: t("Sign in"), icon: <KeyRound size={14} /> }
         ]}
       />
       {offline && <div className="ytNotice" role="status">{t("Offline mode is on. Turn it off in Settings to use YouTube Music.")}</div>}
       <div id="ytmusic-panel" role="tabpanel" className="ytPanel">
+        {tab === "home" && <HomePane offline={offline} onSignIn={() => changeTab("signin")} />}
         {tab === "search" && <SearchPane offline={offline} />}
         {tab === "library" && <LibraryPane offline={offline} onSignIn={() => changeTab("signin")} />}
-        {tab === "web" && <WebPane offline={offline} />}
-        {tab === "signin" && <SignInPane offline={offline} onSignedIn={() => changeTab("library")} onOpenWeb={() => changeTab("web")} />}
+        {tab === "signin" && <SignInPane offline={offline} onSignedIn={() => changeTab("home")} />}
       </div>
     </section>
   );
@@ -272,9 +287,213 @@ function openPlaylist(id: string) {
   navigation.navigate({ ...navigation.current(), view: "ytmusic", playlist: id, collection: null, folder: null });
 }
 
+function openCardPage(card: YtMusicCard) {
+  summaries.set(card.kind === "artist" ? `artist:${card.id}` : card.id, { title: card.title, thumbnail: card.thumbnail ?? null });
+  openPlaylist(card.kind === "artist" ? `artist:${card.id}` : card.id);
+}
+
+/** Shelves of a YouTube Music page: rows of covers, or song lists. */
+function Shelves({ shelves, queueKey }: { shelves: YtMusicShelf[]; queueKey: string }) {
+  const playing = useYtPlayback();
+
+  function playSong(shelf: YtMusicShelf, shelfIndex: number, card: YtMusicCard) {
+    const song = card.song;
+    if (!song) return;
+    if (song.videoId === playing.videoId && !playing.preparing) {
+      void audioEngine.toggle();
+      return;
+    }
+    const songs = shelf.cards.flatMap((item) => item.song ? [item.song] : []);
+    // A lone song keeps going with similar ones when the radio is on.
+    if (songs.length < 2 && radioEnabled()) {
+      startYtRadio(song);
+      return;
+    }
+    const queue = songs.map(ytTrack);
+    const start = Math.max(0, songs.findIndex((item) => item.videoId === song.videoId));
+    void audioEngine.playTrack(queue[start], queue, start, `${queueKey}:${shelfIndex}`);
+  }
+
+  return (
+    <>
+      {shelves.map((shelf, shelfIndex) => (
+        <section className="ytShelf" key={`${shelfIndex}:${shelf.title}`} aria-label={shelf.title || undefined}>
+          {(shelf.title || shelf.morePlaylist) && (
+            <header className="ytShelfHeader">
+              <h3>{shelf.title}</h3>
+              {shelf.morePlaylist && <button className="ytInlineLink" onClick={() => openPlaylist(shelf.morePlaylist!)}>{t("See all")}</button>}
+            </header>
+          )}
+          {shelf.list ? (
+            <ul className="ytQuickGrid">
+              {shelf.cards.map((card) => {
+                const active = !!card.song && card.id === playing.videoId;
+                return (
+                  <li key={`${card.kind}:${card.id}`}>
+                    <button
+                      className="ytQuickRow"
+                      data-active={active || undefined}
+                      onClick={() => card.song ? playSong(shelf, shelfIndex, card) : openCardPage(card)}
+                      onPointerEnter={() => { if (card.song && !active) prefetchOnHover(card.id); }}
+                      onPointerLeave={cancelHoverPrefetch}
+                      disabled={playing.blocked}
+                    >
+                      <span className="ytQuickCover">
+                        <Cover path={card.thumbnail} title={card.title} size="sm" />
+                        <span className="ytQuickPlay" aria-hidden="true">{active && playing.preparing ? <LoaderCircle className="spin" size={16} /> : active && playing.playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}</span>
+                      </span>
+                      <span className="ytQuickText"><strong>{card.title}</strong>{card.subtitle && <small>{card.subtitle}</small>}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <ul className="ytCardRow">
+              {shelf.cards.map((card) => {
+                const active = !!card.song && card.id === playing.videoId;
+                return (
+                  <li key={`${card.kind}:${card.id}`}>
+                    <button
+                      className="ytCard"
+                      data-kind={card.kind}
+                      data-active={active || undefined}
+                      onClick={() => card.song ? playSong(shelf, shelfIndex, card) : openCardPage(card)}
+                      onPointerEnter={() => { if (card.song && !active) prefetchOnHover(card.id); }}
+                      onPointerLeave={cancelHoverPrefetch}
+                      aria-label={card.song ? t("Play {0}", card.title) : t("Open {0}", card.title)}
+                    >
+                      <span className="ytCardCover">
+                        <Cover path={card.thumbnail} title={card.title} size="lg" />
+                        {card.kind !== "artist" && <span className="ytCardPlay" aria-hidden="true">{card.song ? (active && playing.playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />) : <ListStart size={18} />}</span>}
+                      </span>
+                      <strong>{card.title}</strong>
+                      {card.subtitle && <small>{card.subtitle}</small>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      ))}
+    </>
+  );
+}
+
+/** YouTube Music's home, drawn by Loavy. */
+function HomePane({ offline, onSignIn }: { offline: boolean; onSignIn: () => void }) {
+  const source = signedInSource();
+  const cached = homeCache && homeCache.source === source ? homeCache : null;
+  const [page, setPage] = useState<YtMusicPage | null>(cached?.page ?? null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    setLoading(true);
+    setError(null);
+    try {
+      const next = await api.ytmusicHome(source, language());
+      homeCache = { source, page: next, at: Date.now() };
+      setPage(next);
+    } catch (loadError) {
+      setError(tMessage(errorMessage(loadError)));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!offline && (!cached || Date.now() - cached.at > HOME_FRESH_MS)) void load();
+    // Loads when the tab opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className="ytHome">
+      <div className="ytHomeBar">
+        {source
+          ? <span>{t("Picked for your account.")}</span>
+          : <span>{t("Sign in to see your own mixes and songs to listen again.")} <button className="ytInlineLink" onClick={onSignIn}>{t("Sign in")}</button></span>}
+        <button className="secondaryAction" onClick={() => void load()} disabled={loading || offline}>{loading ? <LoaderCircle className="spin" size={14} /> : <RefreshCw size={14} />}{t("Refresh")}</button>
+      </div>
+      {error && <div className="ytNotice error" role="alert"><span>{error}</span><button className="secondaryAction" onClick={() => void load()}><RotateCcw size={14} />{t("Try again")}</button></div>}
+      {loading && !page ? (
+        <div className="ytStatus" role="status"><LoaderCircle className="spin" size={20} /><span>{t("Loading YouTube Music…")}</span></div>
+      ) : page ? (
+        <Shelves shelves={page.shelves} queueKey="ytmusic:home" />
+      ) : null}
+    </div>
+  );
+}
+
+function YtArtistPage({ id, offline }: { id: string; offline: boolean }) {
+  const summary = summaries.get(`artist:${id}`);
+  const [page, setPage] = useState<YtMusicPage | null>(artistCache.get(id) ?? null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const playback = useYtPlayback();
+
+  async function load() {
+    setLoading(true);
+    setError(null);
+    try {
+      const next = await api.ytmusicArtist(id, signedInSource(), language());
+      artistCache.set(id, next);
+      setPage(next);
+    } catch (loadError) {
+      setError(tMessage(errorMessage(loadError)));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!artistCache.has(id) && !offline) void load();
+    // Loads once per artist.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  const name = page?.title || summary?.title || t("Artist");
+  const picture = page?.thumbnail || summary?.thumbnail || null;
+  const topSongs = page?.shelves.find((shelf) => shelf.list)?.cards.flatMap((card) => card.song ? [card.song] : []) ?? [];
+
+  function playTop(shuffle: boolean) {
+    if (!topSongs.length) return;
+    const queue = topSongs.map(ytTrack);
+    if (shuffle) for (let position = queue.length - 1; position > 0; position--) {
+      const swap = Math.floor(Math.random() * (position + 1));
+      [queue[position], queue[swap]] = [queue[swap], queue[position]];
+    }
+    void audioEngine.playTrack(queue[0], queue, 0, `ytmusic:artist:${id}`);
+  }
+
+  return (
+    <section className="songStack ytView" aria-label={name}>
+      <button className="ytBack" onClick={() => navigation.navigate({ ...navigation.current(), view: "ytmusic", playlist: null })}><ArrowLeft size={14} /> {t("YouTube Music")}</button>
+      <header className="ytPlaylistHero ytArtistHero">
+        <div className="ytPlaylistCover ytArtistPicture"><Cover path={picture} title={name} size="lg" /></div>
+        <div className="ytPlaylistCopy">
+          <h2>{name}</h2>
+          <p>{page?.subtitle || (loading ? t("Loading…") : t("Artist on YouTube Music"))}</p>
+          <div className="libraryActions">
+            <button className="primaryAction" onClick={() => playTop(false)} disabled={!topSongs.length || playback.blocked}><Play size={16} fill="currentColor" />{t("Play")}</button>
+            <button className="secondaryAction" onClick={() => playTop(true)} disabled={!topSongs.length || playback.blocked}><Shuffle size={16} />{t("Shuffle")}</button>
+            <button className="secondaryAction ytIconAction" onClick={() => void load()} disabled={loading || offline} aria-label={t("Refresh")} title={t("Refresh")}><RefreshCw size={16} className={loading ? "spin" : undefined} /></button>
+          </div>
+        </div>
+      </header>
+      {error && <div className="ytNotice error" role="alert"><span>{error}</span><button className="secondaryAction" onClick={() => void load()}><RotateCcw size={14} />{t("Try again")}</button></div>}
+      {loading && !page ? (
+        <div className="ytStatus" role="status"><LoaderCircle className="spin" size={20} /><span>{t("Loading the artist…")}</span></div>
+      ) : page && <Shelves shelves={page.shelves} queueKey={`ytmusic:artist:${id}`} />}
+    </section>
+  );
+}
+
 function accountLine(source: string) {
   if (source === YT_TOKEN_SOURCE) return t("Your YouTube Music playlists, signed in with your token.");
-  if (source === YT_WEB_SOURCE) return t("Your YouTube Music playlists, signed in through Loavy's YouTube Music window.");
+  if (source === YT_WEB_SOURCE) return t("Your YouTube Music playlists, signed in with your Google account.");
   return t("Your YouTube Music playlists, through {0}.", YT_BROWSERS.find((item) => item.value === source)?.label || source);
 }
 
@@ -298,6 +517,7 @@ function LibraryPane({ offline, onSignIn }: { offline: boolean; onSignIn: () => 
     try {
       const playlists = await api.ytmusicLibrary(source, language(), refresh);
       const next = { browser: source, playlists, updatedAt: Date.now() };
+      if (next.browser !== storedLibrary()?.browser) homeCache = null;
       setAccountBrowser(source);
       storeLibrary(next);
       setLibrary(next);
@@ -309,9 +529,13 @@ function LibraryPane({ offline, onSignIn }: { offline: boolean; onSignIn: () => 
   }
 
   function disconnect() {
+    const source = library?.browser;
     storeLibrary(null);
     setLibrary(null);
+    homeCache = null;
     void api.ytmusicDisconnect().catch(() => undefined);
+    // Signing out of Google in Loavy too, so the next sign-in asks again.
+    if (source === YT_WEB_SOURCE) void api.ytmusicGoogleSignOut().catch(() => undefined);
   }
 
   function openLink(event: FormEvent) {
@@ -323,6 +547,7 @@ function LibraryPane({ offline, onSignIn }: { offline: boolean; onSignIn: () => 
     }
     setLinkError(null);
     setLink("");
+    linkOpened.add(id);
     openPlaylist(id);
   }
 
@@ -357,7 +582,7 @@ function LibraryPane({ offline, onSignIn }: { offline: boolean; onSignIn: () => 
             <button className="primaryAction" onClick={() => void connect(false)} disabled={loading || offline}>{loading ? <LoaderCircle className="spin" size={16} /> : <AudioLines size={16} />}{loading ? t("Connecting…") : t("Connect")}</button>
           </div>
           <small>{t("Firefox works best. Chrome and Edge must be fully closed while connecting.")}</small>
-          <button className="ytInlineLink" onClick={onSignIn}>{t("Private playlists missing, or no browser signed in? Sign in with a token or Loavy's YouTube Music window.")}</button>
+          <button className="ytInlineLink" onClick={onSignIn}>{t("Easier: sign in with Google, or with a token, in the Sign in tab.")}</button>
         </section>
       )}
 
@@ -386,87 +611,44 @@ function LibraryPane({ offline, onSignIn }: { offline: boolean; onSignIn: () => 
   );
 }
 
-/** The YouTube Music website in a Loavy window. */
-function WebPane({ offline }: { offline: boolean }) {
-  const web = useYtWeb();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const now = web.now;
-
-  async function open() {
-    setBusy(true);
-    setError(null);
-    try {
-      await ytWeb.open();
-    } catch (openError) {
-      setError(tMessage(errorMessage(openError)));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function playHere() {
-    if (!now) return;
-    const position = ytWeb.position(now);
-    ytWeb.pause();
-    const track = ytTrack({ videoId: now.videoId, title: now.title || "YouTube Music", artists: now.artist ? now.artist.split(", ") : [], album: now.album || null, durationMs: now.durationMs || null, thumbnail: now.cover });
-    void audioEngine.playTrack(track, [track], 0);
-    // Picks up where the website was (applied once the song is ready).
-    if (position > 1_000) audioEngine.seek(position);
-  }
-
-  return (
-    <div className="ytLibrary">
-      <section className="ytConnect">
-        <h3>{t("YouTube Music on the web")}</h3>
-        <p>{t("Opens the YouTube Music website in a Loavy window: your account, private playlists and everything else, just like in the browser. Sign in there once and it stays signed in.")}</p>
-        <div className="ytConnectRow">
-          <button className="primaryAction" onClick={() => void open()} disabled={busy || offline}>{busy ? <LoaderCircle className="spin" size={16} /> : <Globe size={16} />}{web.open ? t("Show YouTube Music") : t("Open YouTube Music")}</button>
-          {web.open && <button className="secondaryAction" onClick={() => void ytWeb.close()}><X size={15} />{t("Close window")}</button>}
-        </div>
-        <small>{t("Loavy follows what plays there, so Jams and your Discord status work with it too. Without YouTube Premium the website may play ads; songs played in Loavy itself have none.")}</small>
-      </section>
-      {error && <div className="ytNotice error" role="alert"><span>{error}</span></div>}
-      {web.open && !web.readable && (
-        <div className="ytNotice error" role="alert">
-          <span>{t("Loavy can't see what's playing in the YouTube Music window on this computer, so Jams and the Discord status won't follow it. Songs played in Loavy itself still work with both.")}</span>
-        </div>
-      )}
-      {now && (
-        <section className="ytWebNow" aria-label={t("Playing on the website")}>
-          <Cover path={now.cover} title={now.album || now.title} size="md" />
-          <div>
-            <small>{now.playing ? t("Playing on the website") : t("Paused on the website")}</small>
-            <strong>{now.title}</strong>
-            {now.artist && <span>{now.artist}</span>}
-          </div>
-          <button className="secondaryAction" onClick={playHere} title={t("Continue this song in Loavy, without ads")}><Play size={14} />{t("Play in Loavy")}</button>
-        </section>
-      )}
-    </div>
-  );
-}
-
-/** Sign in with a pasted token, or with the web window's sign-in. */
-function SignInPane({ offline, onSignedIn, onOpenWeb }: { offline: boolean; onSignedIn: () => void; onOpenWeb: () => void }) {
+/** Sign in with Google (a small window that closes by itself), or with a pasted token. */
+function SignInPane({ offline, onSignedIn }: { offline: boolean; onSignedIn: () => void }) {
   const [token, setToken] = useState("");
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState<"token" | "web" | null>(null);
+  const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const finish = useRef<(source: "token" | "web") => void>(() => undefined);
 
   useEffect(() => {
     void api.ytmusicTokenSaved().then(setSaved).catch(() => undefined);
+    const stops: Array<() => void> = [];
+    void listen("ytmusic://signed-in", () => { setWaiting(false); finish.current("web"); }).then((stop) => stops.push(stop)).catch(() => undefined);
+    void listen("ytmusic://sign-in-closed", () => setWaiting(false)).then((stop) => stops.push(stop)).catch(() => undefined);
+    return () => stops.forEach((stop) => stop());
   }, []);
+
+  async function google(otherAccount: boolean) {
+    setError(null);
+    setWaiting(true);
+    try {
+      await api.ytmusicGoogleSignIn(otherAccount);
+    } catch (openError) {
+      setWaiting(false);
+      setError(tMessage(errorMessage(openError)));
+    }
+  }
 
   async function signIn(source: "token" | "web") {
     setBusy(source);
     setError(null);
     try {
       if (source === "token") await api.ytmusicSetToken(token, remember);
-      const playlists = await api.ytmusicLibrary(source, language(), source === "web");
+      const playlists = await api.ytmusicLibrary(source, language(), false);
       setAccountBrowser(source);
       storeLibrary({ browser: source, playlists, updatedAt: Date.now() });
+      homeCache = null;
       setToken("");
       onSignedIn();
     } catch (signInError) {
@@ -475,16 +657,18 @@ function SignInPane({ offline, onSignedIn, onOpenWeb }: { offline: boolean; onSi
       setBusy(null);
     }
   }
+  finish.current = (source) => { void signIn(source); };
 
   return (
     <div className="ytLibrary">
       <section className="ytConnect">
-        <h3>{t("Use the YouTube Music window's sign-in")}</h3>
-        <p>{t("Sign in on the Web tab once, then bring all your playlists here, private ones included. Loavy reads the sign-in from its own window; nothing is copied from your browser.")}</p>
+        <h3>{t("Sign in with Google")}</h3>
+        <p>{t("A small Google window opens. Sign in there and it closes by itself; then Loavy shows your home, your mixes and every playlist, private ones included. Your password goes only to Google.")}</p>
         <div className="ytConnectRow">
-          <button className="primaryAction" onClick={() => void signIn("web")} disabled={!!busy || offline}>{busy === "web" ? <LoaderCircle className="spin" size={16} /> : <Globe size={16} />}{t("Use this sign-in")}</button>
-          <button className="secondaryAction" onClick={onOpenWeb}>{t("Go to the Web tab")}</button>
+          <button className="primaryAction" onClick={() => void google(false)} disabled={waiting || !!busy || offline}>{waiting || busy === "web" ? <LoaderCircle className="spin" size={16} /> : <KeyRound size={16} />}{waiting ? t("Waiting for Google…") : busy === "web" ? t("Connecting…") : t("Sign in with Google")}</button>
+          <button className="secondaryAction" onClick={() => void google(true)} disabled={waiting || !!busy || offline}>{t("Use another account")}</button>
         </div>
+        <small>{t("Loavy keeps you signed in to Google in its own window, like a browser would, so next time it's one click.")}</small>
       </section>
 
       <section className="ytConnect">
@@ -549,7 +733,7 @@ function YtPlaylistPage({ id, offline }: { id: string; offline: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const playback = useYtPlayback();
   const pins = usePins();
-  const summary = useMemo(() => [...(storedLibrary()?.playlists ?? []), ...savedPlaylists()].find((playlist) => playlist.id === id) ?? null, [id]);
+  const summary = useMemo(() => [...(storedLibrary()?.playlists ?? []), ...savedPlaylists()].find((playlist) => playlist.id === id) ?? (summaries.has(id) ? { id, title: summaries.get(id)!.title, thumbnail: summaries.get(id)!.thumbnail } : null), [id]);
   const queueKey = `ytmusic:playlist:${id}`;
 
   async function load(refresh: boolean) {
@@ -559,7 +743,7 @@ function YtPlaylistPage({ id, offline }: { id: string; offline: boolean }) {
       const next = await loadYtPlaylist(id, refresh);
       setDetail(next);
       const inLibrary = storedLibrary()?.playlists.some((playlist) => playlist.id === id);
-      if (!inLibrary) savePlaylist({ id, title: next.title, thumbnail: next.tracks[0]?.thumbnail ?? null, count: next.tracks.length, subtitle: null });
+      if (!inLibrary && (linkOpened.has(id) || savedPlaylists().some((playlist) => playlist.id === id))) savePlaylist({ id, title: next.title, thumbnail: next.tracks[0]?.thumbnail ?? null, count: next.tracks.length, subtitle: null });
     } catch (loadError) {
       setError(tMessage(errorMessage(loadError)));
     } finally {

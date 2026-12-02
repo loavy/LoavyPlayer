@@ -4,7 +4,6 @@ import { displayTrackTitle } from "./format";
 import { t } from "./i18n";
 import type { Track } from "../types";
 import { isYtMusicTrack, ytMusicUrl, ytVideoId } from "./ytmusic";
-import { ytWeb } from "./ytWeb";
 
 const STORAGE_KEY = "loavy.discord";
 
@@ -104,12 +103,6 @@ function sync(force = false) {
   // instead of blinking off.
   if (track && snapshot.preparing && sent) return;
   if (!track || !snapshot.playing) {
-    // The YouTube Music window, when that is what's playing.
-    const web = ytWeb.get().now;
-    if (web?.playing) {
-      syncWeb(web);
-      return;
-    }
     clearActivity();
     return;
   }
@@ -136,37 +129,12 @@ function sync(force = false) {
   }).catch(() => { sent = null; });
 }
 
-function syncWeb(web: NonNullable<ReturnType<typeof ytWeb.get>["now"]>) {
-  const clientId = settings.clientId.trim();
-  const path = `web:${web.videoId}`;
-  const duration = Math.round(web.durationMs || 0);
-  const position = Math.round(ytWeb.position(web));
-  const start = Date.now() - position;
-  const cover = youtubeCover(web.videoId, web.cover);
-  if (sent && sent.path === path && sent.clientId === clientId && sent.cover === cover && Math.abs(sent.duration - duration) < 1500 && Math.abs(sent.start - start) < 3000) return;
-  sent = { path, start, duration, clientId, cover };
-  void api.discordSetActivity({
-    clientId,
-    title: web.title || t("YouTube Music"),
-    artist: web.artist || null,
-    album: web.album || null,
-    coverUrl: cover,
-    durationMs: duration || null,
-    positionMs: duration ? Math.min(position, duration) : null,
-    linkUrl: ytMusicUrl(web.videoId),
-    linkLabel: t("Listen on YouTube Music")
-  }).catch(() => { sent = null; });
-}
-
-/** Shows what's playing in Loavy (or its YouTube Music window) on Discord,
- * next to any other status. */
+/** Shows what's playing in Loavy on Discord, next to any other status. */
 export function installDiscordPresence() {
   const unsubscribe = audioEngine.subscribe(() => sync());
-  const unsubscribeWeb = ytWeb.subscribe(() => sync());
   sync(true);
   return () => {
     unsubscribe();
-    unsubscribeWeb();
     clearActivity();
   };
 }

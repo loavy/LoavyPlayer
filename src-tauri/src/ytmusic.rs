@@ -676,7 +676,8 @@ const WEB_SOURCE: &str = "web";
 const TOKEN_FILE: &str = "ytmusic-token.txt";
 const TOKEN_MISSING: &str = "Paste your YouTube Music token again to sign in.";
 const TOKEN_REFUSED: &str = "YouTube Music did not accept this token. It may have expired: copy a new one and paste it again.";
-const WEB_SIGNED_OUT: &str = "You're not signed in to YouTube Music in Loavy's YouTube Music window. Open the Web tab, sign in there, then try again.";
+const WEB_SIGNED_OUT: &str =
+    "Your Google sign-in in Loavy has ended. Sign in with Google again in the Sign in tab.";
 
 /// Reads a pasted token: the Cookie header from the browser's developer
 /// tools (with or without the "Cookie:" name), or a whole copied request.
@@ -711,6 +712,30 @@ fn account_from_token(text: &str) -> Option<Account> {
         cookies.push((name.to_string(), value.to_string()));
     }
     account_from_pairs(TOKEN_SOURCE, cookies)
+}
+
+/// Uses the cookies of a Google sign-in made in Loavy. False when they hold
+/// no YouTube sign-in.
+pub(crate) fn use_google_cookies(cookies: Vec<(String, String)>) -> bool {
+    match account_from_pairs(WEB_SOURCE, cookies) {
+        Some(account) => {
+            remember_account(&account);
+            true
+        }
+        None => false,
+    }
+}
+
+/// The account Loavy is signed in with, if any (for pages that are better signed in).
+async fn optional_account(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    browser: Option<&str>,
+) -> Option<Account> {
+    let browser = browser
+        .map(str::trim)
+        .filter(|browser| !browser.is_empty())?;
+    account(app, state, browser, false).await.ok()
 }
 
 fn token_path(state: &AppState) -> PathBuf {
@@ -790,7 +815,16 @@ async fn account(
                 return Ok(known);
             }
         }
-        let cookies = crate::ytweb::youtube_cookies(app).await?;
+        // Google renews its sign-in cookies now and then; a refresh loads YouTube
+        // Music in a hidden window so the stored Google session hands out new ones.
+        let cookies = if refresh {
+            match crate::ytweb::refreshed_cookies(app).await {
+                Ok(cookies) => cookies,
+                Err(_) => crate::ytweb::youtube_cookies(app).await?,
+            }
+        } else {
+            crate::ytweb::youtube_cookies(app).await?
+        };
         let account =
             account_from_pairs(WEB_SOURCE, cookies).ok_or_else(|| WEB_SIGNED_OUT.to_string())?;
         remember_account(&account);
@@ -912,6 +946,40 @@ fn continuation(value: &Value) -> Option<Continuation> {
         .map(|token| Continuation::Body(token.to_string()))
 }
 
+/// The page after `token`.
+async fn browse_next(
+    token: &Continuation,
+    language: &str,
+    account: Option<&Account>,
+) -> Result<Value, String> {
+    match token {
+        Continuation::Address(token) => {
+            request(
+                "browse",
+                json!({}),
+                language,
+                account,
+                &[
+                    ("ctoken", token.as_str()),
+                    ("continuation", token.as_str()),
+                    ("type", "next"),
+                ],
+            )
+            .await
+        }
+        Continuation::Body(token) => {
+            request(
+                "browse",
+                json!({ "continuation": token }),
+                language,
+                account,
+                &[],
+            )
+            .await
+        }
+    }
+}
+
 /// Loads a browse page and every page after it.
 async fn browse_all(
     browse_id: &str,
@@ -934,38 +1002,339 @@ async fn browse_all(
         if added == 0 || pages >= MAX_PLAYLIST_PAGES {
             break;
         }
-        let page = match &token {
-            Continuation::Address(token) => {
-                request(
-                    "browse",
-                    json!({}),
-                    language,
-                    account,
-                    &[
-                        ("ctoken", token.as_str()),
-                        ("continuation", token.as_str()),
-                        ("type", "next"),
-                    ],
-                )
-                .await
-            }
-            Continuation::Body(token) => {
-                request(
-                    "browse",
-                    json!({ "continuation": token }),
-                    language,
-                    account,
-                    &[],
-                )
-                .await
-            }
+        let Ok(page) = browse_next(&token, language, account).await else {
+            break;
         };
-        let Ok(page) = page else { break };
         added = read_page(&page);
         next = continuation(&page);
         pages += 1;
     }
     Ok(first)
+}
+
+// ---------- Home and artist pages ----------
+//
+// YouTube Music's own pages (the home feed, artists), read into shelves of
+// cards that Loavy draws itself.
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YtMusicCard {
+    /// "song", "playlist", "album" or "artist".
+    pub kind: &'static str,
+    /// The song's video ID, the playlist ID (albums too) or the artist's channel.
+    pub id: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub thumbnail: Option<String>,
+    pub song: Option<YtMusicTrack>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YtMusicShelf {
+    pub title: String,
+    pub cards: Vec<YtMusicCard>,
+    /// Songs shown as a list rather than as covers ("Quick picks", "Top songs").
+    pub list: bool,
+    /// The whole shelf as a playlist, for "See all".
+    pub more_playlist: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YtMusicPage {
+    pub title: Option<String>,
+    pub subtitle: Option<String>,
+    pub thumbnail: Option<String>,
+    pub shelves: Vec<YtMusicShelf>,
+}
+
+const SHELF_KEYS: &[&str] = &[
+    "musicCarouselShelfRenderer",
+    "musicImmersiveCarouselShelfRenderer",
+    "musicShelfRenderer",
+];
+const MAX_HOME_PAGES: usize = 4;
+
+/// The shelves of a page, in the order YouTube Music shows them.
+fn shelves_in_order<'a>(value: &'a Value, out: &mut Vec<(&'static str, &'a Value)>) {
+    match value {
+        Value::Object(map) => {
+            for &key in SHELF_KEYS {
+                if let Some(shelf) = map.get(key) {
+                    out.push((key, shelf));
+                    return;
+                }
+            }
+            for child in map.values() {
+                shelves_in_order(child, out);
+            }
+        }
+        Value::Array(items) => {
+            for child in items {
+                shelves_in_order(child, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn playlist_from_browse_id(browse_id: &str) -> Option<String> {
+    let id = browse_id.strip_prefix("VL")?;
+    valid_playlist_id(id).then(|| id.to_string())
+}
+
+fn valid_channel_id(id: &str) -> bool {
+    id.starts_with("UC")
+        && (4..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+/// A cover card: a song, playlist, album or artist.
+fn parse_card(item: &Value) -> Option<YtMusicCard> {
+    let title = joined_text(item.get("title"));
+    if title.is_empty() {
+        return None;
+    }
+    let subtitle_value = item.get("subtitle");
+    let subtitle = joined_text(subtitle_value);
+    let subtitle = (!subtitle.is_empty()).then_some(subtitle);
+    let thumbnail = thumbnail_from(
+        item.pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails"),
+    );
+    let endpoint = item.get("navigationEndpoint")?;
+    if let Some(video_id) = endpoint
+        .pointer("/watchEndpoint/videoId")
+        .and_then(Value::as_str)
+        .filter(|id| valid_video_id(id))
+    {
+        let lines = subtitle_value.into_iter().collect::<Vec<_>>();
+        let (artists, album, duration_ms) = read_byline(&lines);
+        let song = YtMusicTrack {
+            video_id: video_id.to_string(),
+            title: title.clone(),
+            artists,
+            album,
+            duration_ms,
+            thumbnail: thumbnail
+                .clone()
+                .or_else(|| Some(format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"))),
+        };
+        return Some(YtMusicCard {
+            kind: "song",
+            id: video_id.to_string(),
+            title,
+            subtitle,
+            thumbnail: song.thumbnail.clone(),
+            song: Some(song),
+        });
+    }
+    let browse_id = endpoint
+        .pointer("/browseEndpoint/browseId")
+        .and_then(Value::as_str)?;
+    let (kind, id) = if let Some(id) = playlist_from_browse_id(browse_id) {
+        ("playlist", id)
+    } else if browse_id.starts_with("MPREb_") {
+        // Albums open as their playlist (the play button carries its ID).
+        let id = find_str(item.get("thumbnailOverlay")?, "playlistId")?;
+        if !valid_playlist_id(id) {
+            return None;
+        }
+        ("album", id.to_string())
+    } else if valid_channel_id(browse_id) {
+        ("artist", browse_id.to_string())
+    } else {
+        return None;
+    };
+    Some(YtMusicCard {
+        kind,
+        id,
+        title,
+        subtitle,
+        thumbnail,
+        song: None,
+    })
+}
+
+fn song_card(song: YtMusicTrack) -> YtMusicCard {
+    let subtitle = [
+        song.artists.join(", "),
+        song.album.clone().unwrap_or_default(),
+    ]
+    .into_iter()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join(" • ");
+    YtMusicCard {
+        kind: "song",
+        id: song.video_id.clone(),
+        title: song.title.clone(),
+        subtitle: (!subtitle.is_empty()).then_some(subtitle),
+        thumbnail: song.thumbnail.clone(),
+        song: Some(song),
+    }
+}
+
+fn parse_shelf(key: &str, shelf: &Value) -> Option<YtMusicShelf> {
+    let title = match key {
+        "musicShelfRenderer" => joined_text(shelf.get("title")),
+        _ => {
+            let mut headers = Vec::new();
+            collect(shelf.get("header")?, "title", &mut headers);
+            headers
+                .into_iter()
+                .map(|title| joined_text(Some(title)))
+                .find(|title| !title.is_empty())
+                .unwrap_or_default()
+        }
+    };
+    let mut cards = Vec::new();
+    let mut rows = 0;
+    for item in shelf.get("contents").and_then(Value::as_array)? {
+        if let Some(row) = item.get("musicResponsiveListItemRenderer") {
+            if let Some(song) = parse_list_item(row) {
+                rows += 1;
+                cards.push(song_card(song));
+            }
+        } else if let Some(card) = item.get("musicTwoRowItemRenderer").and_then(parse_card) {
+            cards.push(card);
+        }
+    }
+    if cards.is_empty() {
+        return None;
+    }
+    let more = [
+        shelf.pointer("/bottomEndpoint/browseEndpoint/browseId"),
+        shelf.pointer("/header/musicCarouselShelfBasicHeaderRenderer/moreContentButton/buttonRenderer/navigationEndpoint/browseEndpoint/browseId"),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(Value::as_str)
+    .find_map(playlist_from_browse_id);
+    Some(YtMusicShelf {
+        title,
+        list: rows * 2 > cards.len(),
+        cards,
+        more_playlist: more,
+    })
+}
+
+fn read_shelves(page: &Value, into: &mut Vec<YtMusicShelf>) -> usize {
+    let mut found = Vec::new();
+    shelves_in_order(page, &mut found);
+    let before = into.len();
+    into.extend(
+        found
+            .into_iter()
+            .filter_map(|(key, shelf)| parse_shelf(key, shelf)),
+    );
+    into.len() - before
+}
+
+/// YouTube Music's home: personal when signed in ("Quick picks", mixes,
+/// listen again), the general one otherwise.
+#[tauri::command]
+pub async fn ytmusic_home(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    browser: Option<String>,
+    language: Option<String>,
+) -> Result<YtMusicPage, String> {
+    ensure_online(&state)?;
+    let language = language.unwrap_or_default();
+    let account = optional_account(&app, &state, browser.as_deref()).await;
+    let body = json!({ "browseId": "FEmusic_home" });
+    let (first, account) =
+        match request("browse", body.clone(), &language, account.as_ref(), &[]).await {
+            Ok(page) => (page, account),
+            // An old sign-in still gets the general home.
+            Err(_) if account.is_some() => (post("browse", body, &language).await?, None),
+            Err(error) => return Err(error),
+        };
+    let mut shelves = Vec::new();
+    read_shelves(&first, &mut shelves);
+    let mut next = continuation(&first);
+    let mut pages = 1;
+    while let Some(token) = next.take() {
+        if pages >= MAX_HOME_PAGES {
+            break;
+        }
+        let Ok(page) = browse_next(&token, &language, account.as_ref()).await else {
+            break;
+        };
+        if read_shelves(&page, &mut shelves) == 0 {
+            break;
+        }
+        next = continuation(&page);
+        pages += 1;
+    }
+    if shelves.is_empty() {
+        return Err("YouTube Music's home is empty right now. Try again in a moment.".into());
+    }
+    Ok(YtMusicPage {
+        title: None,
+        subtitle: None,
+        thumbnail: None,
+        shelves,
+    })
+}
+
+/// An artist's page: top songs, albums, singles and similar artists.
+#[tauri::command]
+pub async fn ytmusic_artist(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    browse_id: String,
+    browser: Option<String>,
+    language: Option<String>,
+) -> Result<YtMusicPage, String> {
+    let browse_id = browse_id.trim().to_string();
+    if !valid_channel_id(&browse_id) {
+        return Err("This YouTube Music artist is not valid.".into());
+    }
+    ensure_online(&state)?;
+    let language = language.unwrap_or_default();
+    let account = optional_account(&app, &state, browser.as_deref()).await;
+    let body = json!({ "browseId": browse_id });
+    let page = match request("browse", body.clone(), &language, account.as_ref(), &[]).await {
+        Ok(page) => page,
+        Err(_) if account.is_some() => post("browse", body, &language).await?,
+        Err(error) => return Err(error),
+    };
+    let header = ["musicImmersiveHeaderRenderer", "musicVisualHeaderRenderer"]
+        .into_iter()
+        .find_map(|key| {
+            let mut found = Vec::new();
+            collect(&page, key, &mut found);
+            found.into_iter().next()
+        });
+    let title = header
+        .map(|header| joined_text(header.get("title")))
+        .filter(|title| !title.is_empty());
+    let subtitle = header
+        .map(|header| joined_text(header.get("monthlyListenerCount")))
+        .filter(|text| !text.is_empty());
+    let thumbnail = header.and_then(|header| {
+        let mut lists = Vec::new();
+        collect(header.get("thumbnail")?, "thumbnails", &mut lists);
+        lists
+            .into_iter()
+            .find_map(|list| thumbnail_from(Some(list)))
+    });
+    let mut shelves = Vec::new();
+    read_shelves(&page, &mut shelves);
+    if shelves.is_empty() && title.is_none() {
+        return Err("YouTube Music did not send this artist's page. Try again in a moment.".into());
+    }
+    Ok(YtMusicPage {
+        title,
+        subtitle,
+        thumbnail,
+        shelves,
+    })
 }
 
 #[tauri::command]

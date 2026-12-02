@@ -44,10 +44,8 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if matches!(event, WindowEvent::Destroyed) {
-                    // The YouTube Music window goes with Loavy.
-                    if let Some(web) = window.app_handle().get_webview_window(ytweb::WEB_LABEL) {
-                        let _ = web.close();
-                    }
+                    // The Google sign-in windows go with Loavy.
+                    ytweb::close_windows(window.app_handle());
                 }
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     let _ = window.emit("app://backgrounding", ());
@@ -120,10 +118,10 @@ pub fn run() {
             ytmusic::ytmusic_disconnect,
             ytmusic::ytmusic_set_token,
             ytmusic::ytmusic_token_saved,
-            ytweb::ytweb_open,
-            ytweb::ytweb_close,
-            ytweb::ytweb_control,
-            ytweb::ytweb_state,
+            ytweb::ytmusic_google_sign_in,
+            ytweb::ytmusic_google_sign_out,
+            ytmusic::ytmusic_home,
+            ytmusic::ytmusic_artist,
             discord::discord_set_activity,
             discord::discord_clear_activity,
             discord::discord_disconnect,

@@ -1,5 +1,13 @@
 # Changelog
 
+## 13.7.0
+
+- **YouTube Music now lives inside Loavy.** The Web tab and its separate website window are gone. In their place:
+  - **Home:** YouTube Music's own home page, drawn by Loavy: Quick picks, mixes, listen again, recommended albums, playlists and artists. It's personal when you're signed in. Songs play straight away (a shelf of songs becomes the queue); albums and playlists open in Loavy; "See all" opens a whole shelf.
+  - **Artist pages:** top songs, albums, singles and similar artists, with Play and Shuffle.
+- **Sign in with Google.** A small Google window opens; sign in there and it closes by itself. Loavy then shows your home, mixes and every playlist, private ones included. Google stays signed in inside Loavy (like in a browser), so next time it's one click; "Use another account" picks a different one; Disconnect signs Loavy out of Google. When Google renews its sign-in, Loavy picks up the new one in a hidden window. Token sign-in is still there.
+- Jams and the Discord status work with everything played from these pages, as with any song in Loavy.
+
 ## 13.6.0
 
 - **Clicked YouTube Music songs start right away.** Loavy no longer waits for the whole song to download: it plays from the first piece while the rest downloads in the background (to the cache, for replays and Jams). Seeking ahead works while it downloads too.

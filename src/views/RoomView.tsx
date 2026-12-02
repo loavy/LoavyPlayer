@@ -14,7 +14,6 @@ import type { DiscoveredRoom, RoomClientStatus, RoomJoinResult, RoomStatus, Room
 import { t } from "../lib/i18n";
 import { spotify, useSpotify } from "../lib/spotify";
 import { isYtMusicTrack } from "../lib/ytmusic";
-import { useYtWeb } from "../lib/ytWeb";
 
 type Props = {
   onError: (message: string | null) => void;
@@ -250,21 +249,14 @@ export function RoomView({ onError }: Props) {
   const addresses = status?.running ? (status.networkAddresses.length ? status.networkAddresses : status.shareAddr && status.port ? [{ interfaceName: "LAN/VPN", address: status.shareAddr, joinAddress: status.localJoin || `${status.shareAddr}:${status.port}` }] : []) : [];
   // What the Jam hears: the host's Spotify, or a song in Loavy's player.
   const sp = useSpotify();
-  const web = useYtWeb();
-  // The host's YouTube Music window, when that is what the Jam hears.
-  const webNow = live && hosting && !audio.playing && web.now && (web.now.playing || !sp.playback?.is_playing) ? web.now : null;
-  const spotifyItem = live && !webNow && sp.active && !audio.playing ? sp.playback?.item ?? null : null;
-  const nowTitle = webNow ? webNow.title : spotifyItem ? spotifyItem.name : audio.current ? displayTrackTitle(audio.current) : null;
-  const nowArtist = webNow ? webNow.artist : spotifyItem ? spotifyItem.artists.map((artist) => artist.name).join(", ") : audio.current ? displayArtist(audio.current.artist) : null;
-  const nowCover = webNow ? webNow.cover : spotifyItem ? spotifyItem.album?.images[0]?.url ?? null : audio.current?.coverPath;
-  const nowAlbum = webNow ? webNow.album || undefined : spotifyItem ? spotifyItem.album?.name : audio.current?.album || undefined;
-  const nowPlaying = webNow ? webNow.playing : spotifyItem ? !!sp.playback?.is_playing : audio.playing;
-  const nowSource = webNow ? t("YouTube Music (web)") : spotifyItem ? t("Spotify") : audio.current && isYtMusicTrack(audio.current) ? t("YouTube Music") : audio.current ? hosting ? t("Your library") : t("Host's library") : null;
-  const toggleJam = () => {
-    if (webNow) void api.ytwebControl(webNow.playing ? "pause" : "play").catch(() => undefined);
-    else if (spotifyItem) void spotify.toggle();
-    else void audioEngine.toggle();
-  };
+  const spotifyItem = live && sp.active && !audio.playing ? sp.playback?.item ?? null : null;
+  const nowTitle = spotifyItem ? spotifyItem.name : audio.current ? displayTrackTitle(audio.current) : null;
+  const nowArtist = spotifyItem ? spotifyItem.artists.map((artist) => artist.name).join(", ") : audio.current ? displayArtist(audio.current.artist) : null;
+  const nowCover = spotifyItem ? spotifyItem.album?.images[0]?.url ?? null : audio.current?.coverPath;
+  const nowAlbum = spotifyItem ? spotifyItem.album?.name : audio.current?.album || undefined;
+  const nowPlaying = spotifyItem ? !!sp.playback?.is_playing : audio.playing;
+  const nowSource = spotifyItem ? t("Spotify") : audio.current && isYtMusicTrack(audio.current) ? t("YouTube Music") : audio.current ? hosting ? t("Your library") : t("Host's library") : null;
+  const toggleJam = () => { if (spotifyItem) void spotify.toggle(); else void audioEngine.toggle(); };
   const pillState = statusError ? "stale" : live ? "live" : "idle";
   const pillText = statusError ? t("Status needs a refresh") : hosting ? t("Hosting a Jam") : connected ? t("Connected to a Jam") : status && clientStatus ? t("Ready to connect") : t("Checking your connection");
   const pill = <div className="jamConnectionPill" data-state={pillState}><span />{pillText}</div>;
@@ -283,7 +275,6 @@ export function RoomView({ onError }: Props) {
       {feedback && <div className="jamNotice" role="status"><Check size={15} /><span>{feedback}</span></div>}
       {statusError && <div className="jamNotice error" role="status"><span>{t("Couldn't refresh room status. {0}", live ? t("Showing the last known session.") : t("Check your connection and retry."))}</span><button className="secondaryAction" disabled={busy} onClick={() => void action(() => refresh(true), t("Refreshing"))}>{t("Refresh status")}</button></div>}
 
-      {live && hosting && web.open && !web.readable && <div className="jamNotice error" role="status"><span>{t("This Jam can't follow the YouTube Music window on this computer. Play the songs in Loavy's YouTube Music tab instead, and everyone will hear them.")}</span></div>}
       {live && <section className="jamStage" aria-label={t("Live Jam")}>
         <div className="jamStageBackdrop" aria-hidden="true"><Cover path={nowCover} title={nowAlbum} size="lg" /></div>
         <div className="jamRecordWrap" aria-hidden="true">

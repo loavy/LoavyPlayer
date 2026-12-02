@@ -1063,3 +1063,48 @@ input[type="range"] { accent-color: var(--text); }
 .ytTokenInput:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ytTokenRemember { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: 12px; line-height: 1.45; cursor: pointer; }
 .ytTokenRemember input { margin-top: 2px; accent-color: var(--accent); }
+
+/* YouTube Music inside Loavy: home, shelves and artists (13.7). */
+.ytHome { display: flex; flex-direction: column; gap: 26px; }
+.ytHomeBar { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 13px; }
+.ytHomeBar .ytInlineLink { font-size: 13px; }
+.ytHomeBar .secondaryAction { flex: none; gap: 6px; }
+.ytShelf { display: grid; gap: 12px; min-width: 0; }
+.ytShelfHeader { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ytShelfHeader h3 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -.01em; }
+.ytCardRow, .ytQuickGrid { margin: 0; padding: 0 0 10px; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: thin; }
+.ytCardRow { display: grid; grid-auto-flow: column; grid-auto-columns: 168px; gap: 16px; }
+.ytCardRow > li, .ytQuickGrid > li { scroll-snap-align: start; min-width: 0; }
+.ytCard { display: grid; gap: 4px; width: 100%; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.ytCardCover { position: relative; display: block; aspect-ratio: 1; margin-bottom: 6px; }
+.ytCardCover .cover, .ytCardCover .cover.lg { width: 100%; height: 100%; border-radius: 10px; object-fit: cover; }
+.ytCard[data-kind="artist"] .ytCardCover .cover { border-radius: 50%; }
+.ytCard[data-kind="artist"] { text-align: center; }
+.ytCardPlay { position: absolute; right: 8px; bottom: 8px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--accent); color: var(--on-accent, #fff); box-shadow: 0 8px 20px -8px #000; opacity: 0; transform: translateY(4px); transition: opacity .15s var(--ease), transform .15s var(--ease); }
+.ytCard:hover .ytCardPlay, .ytCard:focus-visible .ytCardPlay, .ytCard[data-active] .ytCardPlay { opacity: 1; transform: none; }
+.ytCard strong, .ytCard small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; }
+.ytCard strong { font-size: 14px; font-weight: 600; line-height: 1.3; -webkit-line-clamp: 2; }
+.ytCard small { color: var(--muted); font-size: 12px; line-height: 1.35; -webkit-line-clamp: 2; }
+.ytCard[data-active] strong { color: var(--accent); }
+.ytCard:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 10px; }
+.ytQuickGrid { display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, auto); grid-auto-columns: minmax(300px, calc((100% - 24px) / 3)); gap: 4px 12px; }
+.ytQuickRow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 8px 6px 6px; border: 0; border-radius: 8px; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.ytQuickRow:hover, .ytQuickRow:focus-visible { background: var(--hover, color-mix(in srgb, var(--text) 7%, transparent)); }
+.ytQuickRow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ytQuickCover { position: relative; flex: none; width: 48px; height: 48px; }
+.ytQuickCover .cover, .ytQuickCover .cover.sm { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; }
+.ytQuickPlay { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 6px; background: #0000008c; color: #fff; opacity: 0; transition: opacity .15s var(--ease); }
+.ytQuickRow:hover .ytQuickPlay, .ytQuickRow[data-active] .ytQuickPlay { opacity: 1; }
+.ytQuickText { display: grid; gap: 2px; min-width: 0; }
+.ytQuickText strong, .ytQuickText small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ytQuickText strong { font-size: 14px; font-weight: 550; }
+.ytQuickText small { color: var(--muted); font-size: 12px; }
+.ytQuickRow[data-active] strong { color: var(--accent); }
+.ytArtistPicture .cover, .ytArtistPicture .cover.lg { border-radius: 50%; }
+@media (max-width: 900px) {
+  .ytQuickGrid { grid-auto-columns: minmax(260px, 85%); }
+  .ytCardRow { grid-auto-columns: 140px; gap: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ytCardPlay, .ytQuickPlay { transition: none; }
+}

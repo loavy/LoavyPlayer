@@ -1,6 +1,6 @@
 {
   "name": "loavy-player",
-  "version": "13.6.0",
+  "version": "13.7.0",
   "private": true,
   "type": "module",
   "scripts": {

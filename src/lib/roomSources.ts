@@ -2,7 +2,6 @@ import type { RoomPlaybackState, Track, YtMusicTrack } from "../types";
 import { displayAlbum, displayArtist, displayTrackTitle } from "./format";
 import { estimatedPosition, spotify } from "./spotify";
 import { isYtMusicTrack, ytMusicApi, ytVideoId } from "./ytmusic";
-import { ytWeb } from "./ytWeb";
 
 /** Jam playback can come from three places: the library, YouTube Music, or
  * the host's Spotify. These helpers turn each into what the Jam shares, and
@@ -11,32 +10,15 @@ import { ytWeb } from "./ytWeb";
 export type RoomSource = "local" | "ytmusic" | "spotify";
 
 /** The player the host used last, so a paused Jam shows the right song. */
-let lastSource: RoomSource | "web" | null = null;
+let lastSource: RoomSource | null = null;
 
 /** What the host is listening to right now, in the Jam's terms: Loavy's
- * player, the YouTube Music window, or Spotify, whichever is playing. */
+ * player or Spotify, whichever is playing. */
 export function hostPlayback(snapshot: { current: Track | null; playing: boolean; position: number; duration: number }): RoomPlaybackState | null {
   const sp = spotify.get();
   const item = sp.playback?.item;
-  const web = ytWeb.get().now;
   if (snapshot.playing) lastSource = "local";
-  else if (web?.playing) lastSource = "web";
   else if (sp.active && item && sp.playback?.is_playing) lastSource = "spotify";
-  if (web && lastSource === "web") {
-    return {
-      trackId: null,
-      title: web.title || null,
-      artist: web.artist || null,
-      album: web.album || null,
-      coverPath: web.cover,
-      durationMs: web.durationMs || null,
-      positionMs: Math.round(ytWeb.position(web)),
-      playing: web.playing,
-      hostTimestampMs: Date.now(),
-      source: "ytmusic",
-      videoId: web.videoId
-    };
-  }
   if (sp.active && item && !snapshot.playing && lastSource !== "local") {
     return {
       trackId: null,
