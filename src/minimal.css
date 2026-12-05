@@ -1108,3 +1108,55 @@ input[type="range"] { accent-color: var(--text); }
 @media (prefers-reduced-motion: reduce) {
   .ytCardPlay, .ytQuickPlay { transition: none; }
 }
+
+/* ---------- 13.8 design pass: one rhythm for every page ---------- */
+/* Headers: title, one line of facts, then the actions, the same on every page. */
+.desktopShell .playlistsIntro { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 0 8px 21px; }
+.desktopShell .playlistsIntro > div { display: grid; gap: 10px; }
+.desktopShell .playlistsIntro p, .desktopShell .collectionIntro p { margin: 0; color: var(--muted); font-size: 13px; letter-spacing: 0; }
+.desktopShell .collectionIntro h2 { margin-bottom: 10px; }
+.desktopShell .playlistsIntro .primaryAction { height: 38px; }
+.desktopShell .playlistCollectionToolbar { padding-inline: 8px; }
+
+/* Covers: bigger artwork, the same columns for albums and artists. */
+.desktopShell .albumCollection .cardGrid, .desktopShell .cardGrid,
+.desktopShell .artistCollection .artistCardGrid { grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 22px 6px; }
+@media (max-width: 700px) {
+  .desktopShell .albumCollection .cardGrid, .desktopShell .cardGrid,
+  .desktopShell .artistCollection .artistCardGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.desktopShell .mediaCard h3 { margin: 12px 0 2px; font-size: 14px; font-weight: 600; letter-spacing: -.005em; }
+.desktopShell .mediaCard p { margin: 0; color: var(--muted); font-size: 13px; }
+.desktopShell .mediaCard small { display: block; margin-top: 2px; color: var(--faint); font-size: 12px; }
+.desktopShell .mediaCard:focus-visible, .desktopShell .artistCardGrid .artistRow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 12px; }
+.desktopShell .artistCardGrid .artistRow { display: grid; justify-items: center; gap: 12px; padding: 8px; border-radius: 12px; text-align: center; }
+.desktopShell .artistCardGrid .artistRow:hover { background: var(--hover, color-mix(in srgb, var(--text) 5%, transparent)); }
+.desktopShell .artistCardGrid .artistAvatar { width: 100%; height: auto; aspect-ratio: 1; border-radius: 50%; overflow: hidden; }
+.desktopShell .artistCardGrid .artistAvatar .cover, .desktopShell .artistCardGrid .artistAvatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.desktopShell .artistCardGrid .artistRow h3 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+.desktopShell .artistCardGrid .artistRow p { margin: 0; color: var(--faint); font-size: 12px; }
+
+/* Songs: the sort menu sits on the actions row instead of a strip of its own. */
+@media (min-width: 701px) {
+  .desktopShell .librarySongPage .libraryListToolbar { position: relative; z-index: 2; height: 0; min-height: 0; padding: 0; margin: 0; border: 0; overflow: visible; }
+  .desktopShell .librarySongPage .libraryListToolbar label { position: absolute; right: 24px; bottom: 33px; }
+  .desktopShell .librarySongPage .libraryHero { padding-bottom: 21px; }
+}
+.desktopShell .libraryListToolbar select, .desktopShell .playlistCollectionToolbar select {
+  width: auto; min-width: 200px; height: 34px; padding: 0 30px 0 14px; border: 1px solid var(--border-strong); border-radius: 999px;
+  background-color: transparent; color: var(--text); font-size: 13px;
+}
+
+/* Section titles share one size. */
+.homeSectionHeading h3, .desktopShell .homeSectionHeading h3, .ytShelfHeader h3 { font-size: 19px; font-weight: 650; letter-spacing: -.015em; }
+
+/* The top bar's buttons match: no frame on one of them. */
+.desktopShell .shellToolbar .quickScanButton { border-color: transparent; background: transparent; }
+.desktopShell .shellToolbar .quickScanButton:hover { background: var(--hover, color-mix(in srgb, var(--text) 7%, transparent)); }
+
+/* Player bar: the timeline gets a little more air from the window edge. */
+.desktopShell > .playerBar .progressRow, .desktopShell > .playerBar .timeline { margin-bottom: 4px; }
+.desktopShell > .playerBar .progressRow span, .desktopShell > .playerBar time { font-variant-numeric: tabular-nums; color: var(--muted); }
+
+/* One focus ring everywhere keyboard users go. */
+.desktopShell :is(button, a, select, input, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

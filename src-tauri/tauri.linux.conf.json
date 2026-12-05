@@ -1,12 +1,52 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "title": "Loavy Player",
+        "transparent": false,
+        "decorations": false,
+        "backgroundColor": "#121214",
+        "width": 1240,
+        "height": 800,
+        "minWidth": 640,
+        "minHeight": 520
+      }
+    ]
+  },
   "bundle": {
-    "targets": ["rpm"],
-    "icon": ["icons/128x128.png", "icons/128x128@2x.png"],
-    "category": "Music",
+    "targets": [
+      "deb",
+      "rpm"
+    ],
+    "icon": [
+      "icons/512x512.png",
+      "icons/128x128@2x.png",
+      "icons/128x128.png",
+      "icons/64x64.png",
+      "icons/32x32.png"
+    ],
+    "category": "AudioVideo",
     "shortDescription": "A local-first desktop music player",
+    "longDescription": "Loavy Player plays your music folders, YouTube Music and Spotify, with synced lyrics, Jams with friends and a Discord status.",
     "license": "LicenseRef-Proprietary",
     "linux": {
+      "deb": {
+        "section": "sound",
+        "priority": "optional",
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0",
+          "libayatana-appindicator3-1",
+          "gstreamer1.0-plugins-base",
+          "gstreamer1.0-plugins-good",
+          "gstreamer1.0-libav",
+          "gstreamer1.0-pulseaudio | gstreamer1.0-pipewire | gstreamer1.0-alsa",
+          "ffmpeg",
+          "xdg-utils",
+          "ca-certificates"
+        ]
+      },
       "rpm": {
         "depends": [
           "webkit2gtk4.1",
@@ -15,7 +55,8 @@
           "libxdo",
           "xdg-utils",
           "gstreamer1-plugins-base",
-          "gstreamer1-plugins-good"
+          "gstreamer1-plugins-good",
+          "ffmpeg-free"
         ]
       }
     }

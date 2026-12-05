@@ -983,9 +983,45 @@ pub(crate) fn find_executable_on_path(names: &[&str]) -> Option<PathBuf> {
         .unwrap_or(None)
 }
 
+/// Loavy installs its own yt-dlp, Deno and spotDL on Windows and on x86-64
+/// Linux (Debian's yt-dlp is too old for YouTube, and spotDL isn't packaged).
+pub(super) const MANAGED_TOOLS: bool = cfg!(any(
+    target_os = "windows",
+    all(target_os = "linux", target_arch = "x86_64")
+));
+
+/// Checks that a downloaded tool is a program for this system, and lets it run.
+pub(super) async fn prepare_downloaded_executable(path: &Path, title: &str) -> Result<()> {
+    use tokio::io::AsyncReadExt;
+
+    let mut file = tokio::fs::File::open(path)
+        .await
+        .with_context(|| format!("Could not validate {title}."))?;
+    let mut magic = [0_u8; 4];
+    file.read_exact(&mut magic)
+        .await
+        .with_context(|| format!("The {title} download was incomplete."))?;
+    #[cfg(target_os = "windows")]
+    if magic[..2] != *b"MZ" {
+        bail!("The {title} download was not a valid Windows executable.");
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        if magic != *b"\x7fELF" {
+            bail!("The {title} download was not a valid Linux program.");
+        }
+        tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+            .await
+            .with_context(|| format!("Could not make {title} runnable."))?;
+    }
+    Ok(())
+}
+
 pub(super) fn system_tool(name: &str) -> Result<PathBuf> {
     find_executable_on_path(&[name]).with_context(|| {
-        format!("Install {name} on your system and make it available on PATH, then restart Loavy. Automatic tool installation is only available on Windows.")
+        format!("Install {name} on your system and make it available on PATH, then restart Loavy.")
     })
 }
 
@@ -1570,7 +1606,6 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("PATH"));
-        assert!(error.contains("only available on Windows"));
         let health = super::system_tool_health("yt-dlp", None);
         assert!(!health.usable());
         assert!(health.detail.unwrap().contains("yt-dlp"));

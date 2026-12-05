@@ -45,6 +45,7 @@ import { t } from "./lib/i18n";
 import { mediaSrc } from "./lib/media";
 import { installDiscordPresence } from "./lib/discordPresence";
 import { installYtRadio, startYtRadio } from "./lib/ytRadio";
+import { runSelfTestIfAsked } from "./lib/selfTest";
 import { pinStore, usePins, type Pin } from "./lib/pins";
 import { hostPlayback, playbackSignature, songFromPlayback, youtubeMatch } from "./lib/roomSources";
 import { isYtMusicTrack, resolveYtStream, ytTrack, ytVideoId } from "./lib/ytmusic";
@@ -127,6 +128,8 @@ function App() {
   const [backgroundStyle, setBackgroundStyle] = useState(() => localStorage.getItem("loavy.backgroundStyle") || "ambient");
   const [highContrast, setHighContrast] = useState(() => localStorage.getItem("loavy.highContrast") === "true");
   const [glass, setGlass] = useState(() => localStorage.getItem("loavy.glass") !== "false");
+  // Linux windows can't be see-through, so glass needs Windows.
+  const glassAvailable = !(hasNativeWindow() && /Linux/i.test(navigator.userAgent));
   const [glassOpacity, setGlassOpacity] = useState(() => Math.max(40, Math.min(95, Number(localStorage.getItem("loavy.glassOpacity")) || 65)));
   const [showTrackFormat, setShowTrackFormat] = useState(() => localStorage.getItem("loavy.showTrackFormat") === "true");
   const [offlineMode, setOfflineMode] = useState(() => localStorage.getItem("loavy.offlineMode") === "true");
@@ -157,19 +160,21 @@ function App() {
   useEffect(installListeningStats, []);
   useEffect(installSpotify, []);
   useEffect(() => { spotify.setOffline(offlineMode); }, [offlineMode]);
+  // The release builds' automatic check (only with --self-test).
+  useEffect(() => { if (hasNativeWindow()) window.setTimeout(() => void runSelfTestIfAsked(), 1500); }, []);
   useEffect(() => {
     const disposeRadio = installYtRadio();
     const disposePresence = installDiscordPresence();
     return () => { disposeRadio(); disposePresence(); };
   }, []);
   useEffect(() => {
-    document.documentElement.dataset.glass = glass && !highContrast ? "on" : "off";
+    document.documentElement.dataset.glass = glass && glassAvailable && !highContrast ? "on" : "off";
     document.documentElement.dataset.native = hasNativeWindow() ? "true" : "false";
     document.documentElement.style.setProperty("--glass-opacity", String(glassOpacity / 100));
     localStorage.setItem("loavy.glass", String(glass));
     localStorage.setItem("loavy.glassOpacity", String(glassOpacity));
   }, [glass, glassOpacity, highContrast, theme]);
-  useEffect(() => { if (hasNativeWindow()) void api.setWindowAppearance(theme, glass && !highContrast).catch((error) => notify(errorMessage(error), "error")); }, [glass, highContrast, theme]);
+  useEffect(() => { if (hasNativeWindow()) void api.setWindowAppearance(theme, glass && glassAvailable && !highContrast).catch((error) => notify(errorMessage(error), "error")); }, [glass, highContrast, theme]);
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1100px)");
@@ -840,7 +845,8 @@ function App() {
           cornerStyle={cornerStyle}
           backgroundStyle={backgroundStyle}
           highContrast={highContrast}
-          glass={glass}
+          glass={glass && glassAvailable}
+          glassAvailable={glassAvailable}
           glassOpacity={glassOpacity}
           onGlassChange={setGlass}
           onGlassOpacityChange={setGlassOpacity}

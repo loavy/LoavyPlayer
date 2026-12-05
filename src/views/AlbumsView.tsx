@@ -29,7 +29,7 @@ export function AlbumsView({ albums, onOpenAlbum, searching = false }: Props) {
           <span className="albumCardArtwork"><Cover path={album.coverPath} title={album.title} size="lg" /><span className="albumOpenIcon" aria-hidden="true"><ArrowUpRight size={20} /></span></span>
           <h3>{album.title}</h3>
           <p>{displayArtist(album.artist)}</p>
-          <small>{t("{0} tracks{1}", album.trackCount, album.year ? ` / ${album.year}` : "")}</small>
+          <small>{t("{0} tracks{1}", album.trackCount, album.year ? ` · ${album.year}` : "")}</small>
         </button>
       ))}
       </div>

@@ -445,7 +445,22 @@ impl Pipe {
             .iter()
             .find_map(|key| std::env::var(key).ok())
             .unwrap_or_else(|| "/tmp".into());
-        std::os::unix::net::UnixStream::connect(format!("{base}/discord-ipc-{index}")).map(Pipe)
+        // Discord installed from a .deb, as a Flatpak or as a Snap (and Vesktop).
+        let places = [
+            format!("{base}/discord-ipc-{index}"),
+            format!("{base}/app/com.discordapp.Discord/discord-ipc-{index}"),
+            format!("{base}/app/com.discordapp.DiscordCanary/discord-ipc-{index}"),
+            format!("{base}/snap.discord/discord-ipc-{index}"),
+            format!("{base}/.flatpak/dev.vencord.Vesktop/xdg-run/discord-ipc-{index}"),
+        ];
+        let mut last = io::Error::from(io::ErrorKind::NotFound);
+        for place in places {
+            match std::os::unix::net::UnixStream::connect(&place) {
+                Ok(stream) => return Ok(Pipe(stream)),
+                Err(error) => last = error,
+            }
+        }
+        Err(last)
     }
 }
 

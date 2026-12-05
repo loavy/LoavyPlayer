@@ -159,12 +159,11 @@ export function UserPlaylistsView({ tracks, onOpenFolders }: Props) {
   }
 
   return <section className="userPlaylistsView" data-playlist-source="folder">
-    <header className="playlistsIntro"><div><span>{t("YOUR LIBRARY")}</span><h2>{t("Playlists")}</h2><p>{t("{0} collections", folders.length)}</p></div>
+    <header className="playlistsIntro"><div><h2>{t("Playlists")}</h2><p>{folders.length === 1 ? t("1 playlist") : t("{0} playlists", folders.length)}</p></div>
       <button className="primaryAction" onClick={() => setCreating(true)}><Plus size={17} /> {t("New playlist")}</button>
     </header>
     <div className="playlistCollectionToolbar">
       <label className="playlistSearch"><Search size={16} /><input aria-label={t("Find a playlist")} placeholder={t("Find a playlist")} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <span>{t("{0} playlists", visible.length)}</span>
       <select aria-label={t("Sort playlists")} value={sort} onChange={(event) => setSort(event.target.value)}><option value="name">{t("Name A–Z")}</option><option value="tracks">{t("Most songs")}</option></select>
       <button className="iconButton" title={t("Browse folders")} aria-label={t("Browse folders")} onClick={onOpenFolders}><FolderOpen size={17} /></button>
     </div>

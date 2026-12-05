@@ -26,7 +26,7 @@ export function ArtistsView({ artists, onOpenArtist, searching = false, tracks =
           <div className="artistAvatar">{covers.has(artist.name) ? <Cover path={covers.get(artist.name)} title={artist.name} size="lg" /> : <UserRound size={40} strokeWidth={1} />}</div>
           <div>
             <h3>{artist.name}</h3>
-            <p>{t("{0} tracks / {1} albums", artist.trackCount, artist.albumCount)}</p>
+            <p>{t("{0} tracks · {1} albums", artist.trackCount, artist.albumCount)}</p>
           </div>
           <ChevronRight size={18} className="rowChevron" />
         </button>

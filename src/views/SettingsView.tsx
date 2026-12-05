@@ -36,6 +36,8 @@ type Props = {
   backgroundStyle: string;
   highContrast: boolean;
   glass: boolean;
+  /** False on Linux, where windows can't be see-through. */
+  glassAvailable?: boolean;
   glassOpacity: number;
   onGlassChange: (enabled: boolean) => void;
   onGlassOpacityChange: (opacity: number) => void;
@@ -133,7 +135,7 @@ export function SettingsView(props: Props) {
       <div className="settingsPanel">
         <header><Paintbrush size={19} /><h2>{t("Appearance")}</h2></header>
         <div className="glassSettings">
-          <label className="soundToggle"><span><strong>{t("Glass & blur")}</strong><small>{t("Translucent surfaces and native desktop blur on Windows.")}</small></span><Switch label={t("Glass and blur")} checked={props.glass} onChange={props.onGlassChange} /></label>
+          <label className="soundToggle"><span><strong>{t("Glass & blur")}</strong><small>{props.glassAvailable === false ? t("Available on Windows; Linux windows can't show the desktop through.") : t("Translucent surfaces and native desktop blur on Windows.")}</small></span><Switch label={t("Glass and blur")} checked={props.glass} onChange={props.onGlassChange} disabled={props.glassAvailable === false} /></label>
           <label className="crossfadeControl"><span><strong>{t("Surface opacity")}</strong><output>{props.glassOpacity}%</output></span><input aria-label={t("Surface opacity")} type="range" min={40} max={95} step={5} disabled={!props.glass} value={props.glassOpacity} onChange={(event) => props.onGlassOpacityChange(Number(event.target.value))} /><small>{t("Lower opacity lets more of your desktop show through.")}</small></label>
         </div>
         <div className="settingsPanelIntro">

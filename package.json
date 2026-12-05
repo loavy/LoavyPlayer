@@ -1,6 +1,6 @@
 {
   "name": "loavy-player",
-  "version": "13.7.0",
+  "version": "13.8.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,6 +17,7 @@
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
     "desktop:fedora": "tauri build --bundles rpm",
+    "desktop:debian": "tauri build --bundles deb",
     "desktop:store": "tauri build --config src-tauri/tauri.microsoftstore.conf.json --bundles nsis"
   },
   "dependencies": {

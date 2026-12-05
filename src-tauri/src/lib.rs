@@ -14,18 +14,39 @@ mod state;
 mod spotify;
 mod ytmusic;
 mod ytweb;
+mod selftest;
 
 use std::sync::atomic::Ordering;
 
 use state::AppState;
 use tauri::{Emitter, Manager, WindowEvent};
 
+/// Linux desktop quirks, set before the window exists.
+#[cfg(target_os = "linux")]
+fn prepare_linux() {
+    // WebKitGTK's DMA-BUF renderer shows a blank window with NVIDIA's own
+    // driver; the older renderer works everywhere.
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
+        && std::path::Path::new("/proc/driver/nvidia/version").exists()
+    {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+}
+
 pub fn run() {
-    tauri::Builder::default()
-        .manage(std::sync::Arc::new(spotify::SpotifyState::default()))
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    #[cfg(target_os = "linux")]
+    prepare_linux();
+    let builder = tauri::Builder::default();
+    // The automatic test may run next to an open Loavy.
+    let builder = if selftest::active() {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             commands::show_main_window(app);
         }))
+    };
+    builder
+        .manage(std::sync::Arc::new(spotify::SpotifyState::default()))
         .plugin(tauri_plugin_opener::init())
         // YouTube Music songs play from here while they download (see ytmusic.rs).
         .register_asynchronous_uri_scheme_protocol("ytstream", |ctx, request, responder| {
@@ -119,6 +140,8 @@ pub fn run() {
             ytmusic::ytmusic_set_token,
             ytmusic::ytmusic_token_saved,
             ytweb::ytmusic_google_sign_in,
+            selftest::self_test_plan,
+            selftest::self_test_report,
             ytweb::ytmusic_google_sign_out,
             ytmusic::ytmusic_home,
             ytmusic::ytmusic_artist,

@@ -4,11 +4,12 @@
 
 # Loavy Player
 
-**A local-first music player for Windows and Fedora Linux.**<br />
+**A local-first music player for Windows, Debian and Fedora Linux.**<br />
 Your files, your library, your listening room. No account, no cloud, no tracking.
 
-[![Version](https://img.shields.io/badge/version-13.7.0-a3adff?style=flat-square)](https://github.com/loavy/LoavyPlayer/releases)
+[![Version](https://img.shields.io/badge/version-13.8.0-a3adff?style=flat-square)](https://github.com/loavy/LoavyPlayer/releases)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-2d2438?style=flat-square&logo=windows&logoColor=white)](#-windows)
+[![Debian](https://img.shields.io/badge/Debian-12%20%7C%2013-2d2438?style=flat-square&logo=debian&logoColor=white)](#-debian-linux)
 [![Fedora](https://img.shields.io/badge/Fedora-43%2B-2d2438?style=flat-square&logo=fedora&logoColor=white)](#-fedora-linux)
 [![Tauri](https://img.shields.io/badge/Tauri-2-2d2438?style=flat-square&logo=tauri&logoColor=white)](https://v2.tauri.app/)
 [![React](https://img.shields.io/badge/React-18-2d2438?style=flat-square&logo=react&logoColor=white)](https://react.dev/)
@@ -120,6 +121,18 @@ Your files, your library, your listening room. No account, no cloud, no tracking
 2. Run it. Setup offers optional **Tools**: choosing **Yes** opens Microsoft's free [Web Media Extensions](https://apps.microsoft.com/detail/9n5tdp8vcmhs), which adds OGG and Opus support to Windows.
 3. Open Loavy and follow [First steps](#-first-steps).
 
+### 🐧 Debian Linux
+
+Debian 12 (bookworm), Debian 13 (trixie) and newer, 64-bit (amd64). Download **`Loavy-Player-<version>-Debian-amd64.deb`**, then in a terminal in that folder:
+
+```sh
+sudo apt install ./Loavy-Player-*-Debian-amd64.deb
+```
+
+`apt` installs everything Loavy needs with it (WebKitGTK, the GStreamer codecs for MP3, AAC/M4A, FLAC, Ogg and Opus, and FFmpeg). Launch **Loavy Player** from your applications menu. To remove it: `sudo apt remove loavy-player` (your library data stays in your profile).
+
+Each release's package is installed on clean Debian 12 and Debian 13 systems and tested there automatically before it's published: the window, the library, every common audio format, playback and the downloader's tools.
+
 ### 🐧 Fedora Linux
 
 ```sh
@@ -129,7 +142,7 @@ sudo dnf install ./Loavy*.rpm
 Launch **Loavy Player** from your applications menu. To remove it: `sudo dnf remove loavy-player` (your library data stays in your profile).
 
 > [!NOTE]
-> On Linux, playback uses WebKitGTK and your system's GStreamer codecs, so AAC/M4A may need extra codec packages. Tray playback needs a desktop with tray support (KDE Plasma, or GNOME with an AppIndicator extension). The downloader uses tools you install yourself: `yt-dlp` (keep it updated, for example with `yt-dlp -U` or your package manager), `ffmpeg`, and Node.js 22+ or Deno 2.3+. `spotdl` is optional; Loavy only uses it as a fallback for Spotify links.
+> On Linux, playback uses WebKitGTK and the system's GStreamer codecs (on Fedora, AAC/M4A may need extra codec packages). Tray playback needs a desktop with tray support (KDE Plasma, or GNOME with an AppIndicator extension). On 64-bit PCs the downloader installs its own checksum-verified `yt-dlp`, Deno and `spotdl` the first time they're needed, just like on Windows; `ffmpeg` comes from the system. The glass effect is Windows-only.
 
 ## 🚀 First steps
 
@@ -311,6 +324,18 @@ npm run desktop:store    # Microsoft Store build with the offline WebView2 insta
 ```
 
 Or double-click **`build-installer.cmd`**: it builds and copies `Loavy-Player-<version>-Windows-x64-Setup.exe` to `Downloads\Loavy Player`. The log goes to `src-tauri/target/installer-build.log`. You can pass another destination folder as the first argument.
+
+**Debian** (build on Debian 12 so the package runs on Debian 12 and newer)
+
+```sh
+sudo apt install build-essential curl file pkg-config libwebkit2gtk-4.1-dev \
+  libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+# plus Node.js 22 and Rust (rustup)
+npm ci
+npm run desktop:debian   # .deb in src-tauri/target/release/bundle/deb/
+```
+
+The **Release builds** GitHub workflow (`.github/workflows/release-builds.yml`) builds both downloads, installs the .deb on clean Debian 12 and 13 systems and runs Loavy's self-test there (`loavy-player --self-test report.json samples-folder`). Start it from the Actions tab, or by pushing a `release/…` branch or a `v…` tag.
 
 **Fedora** (in a container, recommended for distributing to Fedora 43+)
 

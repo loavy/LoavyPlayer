@@ -1,5 +1,17 @@
 # Changelog
 
+## 13.8.0
+
+- **Debian download.** A .deb for Debian 12, 13 and newer (64-bit). `sudo apt install ./Loavy-Player-13.8.0-Debian-amd64.deb` brings everything Loavy needs: WebKitGTK, the GStreamer codecs for MP3, AAC/M4A, FLAC, Ogg and Opus, and FFmpeg. The Fedora .rpm stays.
+- **Tested on Debian before release.** A new GitHub workflow builds both downloads, installs the .deb on clean Debian 12 and Debian 13 systems and runs Loavy's self-test there: the window starts, the library opens, every common audio format loads and seeks, a song plays through Loavy's real player, and the downloader installs its tools.
+- **The downloader and YouTube Music fallback work on Linux by themselves.** On 64-bit Linux Loavy now installs its own checksum-verified yt-dlp, Deno and spotDL, like on Windows (Debian's yt-dlp is too old for YouTube, and spotDL isn't packaged). FFmpeg comes from the system.
+- **Linux details.** The window is solid on Linux (it can't be see-through there, so the glass setting says it's Windows-only); a blank window with NVIDIA's driver is avoided; the Discord status also finds Discord installed as a Flatpak, a Snap or Vesktop; the app has proper menu icons in every size.
+- **Design pass.**
+  - Every library page now has the same header: title, one line of facts, then actions. Playlists lost its capitalised label and stray counter, and reads "1 playlist" instead of "1 collections".
+  - Album covers and artist portraits are bigger, share one grid and line up with the page title; album and artist details use the same separator.
+  - On Songs, the sort menu sits on the Play/Shuffle row instead of a strip of its own.
+  - Section titles have one size; the top bar's buttons match; every button and field shows the same focus ring when you use the keyboard.
+
 ## 13.7.0
 
 - **YouTube Music now lives inside Loavy.** The Web tab and its separate website window are gone. In their place:

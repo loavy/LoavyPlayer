@@ -22,19 +22,53 @@ use super::{
 };
 
 const YT_DLP_VERSION: &str = "2026.08.19";
-const YT_DLP_DOWNLOAD_URL: &str =
-    "https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp.exe";
-const YT_DLP_SHA256: &str = "66674953fe251b89f4d08c5f0e35e0728679bd67ab3d7d05c0562af101dd3e7a";
 const PREVIOUS_YT_DLP_VERSION: &str = "2026.07.04";
-const PREVIOUS_YT_DLP_SHA256: &str =
-    "52fe3c26dcf71fbdc85b528589020bb0b8e383155cfa81b64dd447bbe35e24b8e";
 const DENO_VERSION: &str = "2.9.5";
-const DENO_DOWNLOAD_URL: &str =
-    "https://github.com/denoland/deno/releases/download/v2.9.5/deno-x86_64-pc-windows-msvc.zip";
-const DENO_ZIP_SHA256: &str = "171efab55ac6b9881fd53ee4c20f8bf3bb1340ffc618483746909014db12216a";
-// SHA-256 of deno.exe extracted from the checksum-verified release archive above.
-const DENO_EXECUTABLE_SHA256: &str =
-    "98f8c2a2d470e4ccb04c935c86ff8050817d877762aec5eaee9e409ccb3b9fd";
+
+// The builds Loavy installs, per system. Checksums come from each release's
+// own SHA2-256SUMS / .sha256sum files (the Deno program's from its archive).
+#[cfg(target_os = "windows")]
+mod pinned {
+    pub const YT_DLP_ASSET: &str = "yt-dlp.exe";
+    pub const YT_DLP_SHA256: &str =
+        "66674953fe251b89f4d08c5f0e35e0728679bd67ab3d7d05c0562af101dd3e7a";
+    pub const PREVIOUS_YT_DLP_SHA256: &str =
+        "52fe3c26dcf71fbdc85b528589020bb0b8e383155cfa81b64dd447bbe35e24b8e";
+    pub const DENO_ARCHIVE: &str = "deno-x86_64-pc-windows-msvc.zip";
+    pub const DENO_ZIP_SHA256: &str =
+        "171efab55ac6b9881fd53ee4c20f8bf3bb1340ffc618483746909014db12216a";
+    pub const DENO_EXECUTABLE: &str = "deno.exe";
+    pub const DENO_EXECUTABLE_SHA256: &str =
+        "98f8c2a2d470e4ccb04c935c86ff8050817d877762aec5eaee9e409ccb3b9fd";
+}
+
+#[cfg(not(target_os = "windows"))]
+mod pinned {
+    pub const YT_DLP_ASSET: &str = "yt-dlp_linux";
+    pub const YT_DLP_SHA256: &str =
+        "58162f9bfdc27458ea47bfcb311cf47028f17d8154a8bf7d689861d46399230a";
+    pub const PREVIOUS_YT_DLP_SHA256: &str =
+        "6bbb3d314cde4febe36e5fa1d55462e29c974f63444e707871834f6d8cc210ae";
+    pub const DENO_ARCHIVE: &str = "deno-x86_64-unknown-linux-gnu.zip";
+    pub const DENO_ZIP_SHA256: &str =
+        "8b010a3b1a4a0188a67cdb8a7a27348b2a501af78aec7fc74f2ace167368d530";
+    pub const DENO_EXECUTABLE: &str = "deno";
+    pub const DENO_EXECUTABLE_SHA256: &str =
+        "dc480c462c8c3582524f3e75c160613d0a975e1f66b5465995d58bae236da7d3";
+}
+
+use pinned::{
+    DENO_ARCHIVE, DENO_EXECUTABLE, DENO_EXECUTABLE_SHA256, DENO_ZIP_SHA256, PREVIOUS_YT_DLP_SHA256,
+    YT_DLP_ASSET, YT_DLP_SHA256,
+};
+
+fn yt_dlp_download_url(tag: &str) -> String {
+    format!("https://github.com/yt-dlp/yt-dlp/releases/download/{tag}/{YT_DLP_ASSET}")
+}
+
+fn deno_download_url() -> String {
+    format!("https://github.com/denoland/deno/releases/download/v{DENO_VERSION}/{DENO_ARCHIVE}")
+}
 const MAX_TOOL_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_DENO_ARCHIVE_BYTES: u64 = 96 * 1024 * 1024;
 const MAX_DENO_EXECUTABLE_BYTES: u64 = 192 * 1024 * 1024;
@@ -1367,7 +1401,7 @@ fn unix_now() -> u64 {
 }
 
 /// Finds the newest stable yt-dlp release and the SHA-256 that the release
-/// itself publishes for yt-dlp.exe.
+/// itself publishes for this system's yt-dlp build.
 async fn latest_yt_dlp_release() -> Result<(String, String)> {
     let no_redirects = reqwest::Client::builder()
         .user_agent(concat!("Loavy-Player/", env!("CARGO_PKG_VERSION")))
@@ -1407,8 +1441,8 @@ async fn latest_yt_dlp_release() -> Result<(String, String)> {
         .text()
         .await
         .context("Could not read the yt-dlp checksums.")?;
-    let sha = parse_sha256_sums(&sums, "yt-dlp.exe")
-        .context("The yt-dlp release has no Windows checksum.")?;
+    let sha = parse_sha256_sums(&sums, YT_DLP_ASSET)
+        .context("The yt-dlp release has no checksum for this system.")?;
     Ok((tag, sha))
 }
 
@@ -1439,7 +1473,7 @@ pub(super) async fn ensure_yt_dlp<F>(
 where
     F: FnMut(DownloadProgress),
 {
-    if !cfg!(target_os = "windows") {
+    if !super::MANAGED_TOOLS {
         let executable = super::system_tool("yt-dlp")?;
         tool_version(&executable)
             .await
@@ -1474,8 +1508,7 @@ where
                     return Ok(executable);
                 }
             }
-            let url =
-                format!("https://github.com/yt-dlp/yt-dlp/releases/download/{tag}/yt-dlp.exe");
+            let url = yt_dlp_download_url(&tag);
             match install_yt_dlp(&executable, &url, &sha, &tag, cancel, report_progress).await {
                 Ok(()) => {
                     write_yt_dlp_trust(
@@ -1507,7 +1540,7 @@ where
     // Offline or GitHub unavailable: fall back to the build pinned in Loavy.
     install_yt_dlp(
         &executable,
-        YT_DLP_DOWNLOAD_URL,
+        &yt_dlp_download_url(YT_DLP_VERSION),
         YT_DLP_SHA256,
         YT_DLP_VERSION,
         cancel,
@@ -1546,7 +1579,7 @@ async fn install_yt_dlp<F>(
 where
     F: FnMut(DownloadProgress),
 {
-    let partial = executable.with_extension("exe.download");
+    let partial = executable.with_extension("download");
     let result = async {
         download_verified_asset(
             PinnedAsset {
@@ -1596,7 +1629,7 @@ async fn trusted_yt_dlp_build(executable: &Path, trust: Option<&YtDlpTrust>) -> 
 }
 
 async fn yt_dlp_health(app_data_dir: &Path) -> ToolHealth {
-    if !cfg!(target_os = "windows") {
+    if !super::MANAGED_TOOLS {
         let version = match super::system_tool("yt-dlp") {
             Ok(path) => tool_version(&path).await,
             Err(_) => None,
@@ -1662,10 +1695,10 @@ async fn ensure_managed_deno<F>(
 where
     F: FnMut(DownloadProgress),
 {
-    if !cfg!(target_os = "windows") {
-        return detect_js_runtime(app_data_dir).await.context(
-            "Install Node.js 22+ or Deno 2.3+ on PATH, then restart Loavy. Automatic runtime installation is only available on Windows.",
-        );
+    if !super::MANAGED_TOOLS {
+        return detect_js_runtime(app_data_dir)
+            .await
+            .context("Install Node.js 22+ or Deno 2.3+ on PATH, then restart Loavy.");
     }
     if let Some(runtime) = managed_deno_runtime(app_data_dir).await {
         return Ok(runtime);
@@ -1673,11 +1706,12 @@ where
 
     let executable = deno_path(app_data_dir);
     let archive = executable.with_extension("zip.download");
-    let partial = executable.with_extension("exe.download");
+    let partial = executable.with_extension("download");
+    let deno_url = deno_download_url();
     let result = async {
         download_verified_asset(
             PinnedAsset {
-                url: DENO_DOWNLOAD_URL,
+                url: &deno_url,
                 sha256: DENO_ZIP_SHA256,
                 max_bytes: MAX_DENO_ARCHIVE_BYTES,
                 partial: &archive,
@@ -1736,18 +1770,18 @@ fn extract_deno_executable(archive: &Path, destination: &Path) -> Result<()> {
                 .ok()
                 .map(|entry| entry.name().replace('\\', "/"))
         })
-        .filter(|name| name == "deno.exe")
+        .filter(|name| name == DENO_EXECUTABLE)
         .count();
     if matching_entries != 1 {
-        bail!("The JavaScript runtime archive did not contain exactly one deno.exe file.");
+        bail!("The JavaScript runtime archive did not contain exactly one Deno program.");
     }
     let mut entry = archive
-        .by_name("deno.exe")
+        .by_name(DENO_EXECUTABLE)
         .context("The JavaScript runtime executable was missing from its archive.")?;
     if entry.is_dir() || entry.size() == 0 || entry.size() > MAX_DENO_EXECUTABLE_BYTES {
         bail!("The JavaScript runtime archive contained an invalid executable.");
     }
-    if entry.enclosed_name().as_deref() != Some(Path::new("deno.exe")) {
+    if entry.enclosed_name().as_deref() != Some(Path::new(DENO_EXECUTABLE)) {
         bail!("The JavaScript runtime archive contained an unsafe path.");
     }
     let mut output = std::fs::File::create(destination)
@@ -1770,7 +1804,7 @@ fn extract_deno_executable(archive: &Path, destination: &Path) -> Result<()> {
 }
 
 async fn managed_deno_runtime(app_data_dir: &Path) -> Option<JsRuntime> {
-    if !cfg!(target_os = "windows") {
+    if !super::MANAGED_TOOLS {
         return None;
     }
     let executable = deno_path(app_data_dir);
@@ -1821,11 +1855,11 @@ async fn js_runtime_health(app_data_dir: &Path) -> ToolHealth {
     if let Some(runtime) = detect_js_runtime(app_data_dir).await {
         return ToolHealth::ready(
             Some(runtime.version),
-            cfg!(target_os = "windows").then_some(DENO_VERSION),
+            super::MANAGED_TOOLS.then_some(DENO_VERSION),
         )
         .with_provider(runtime.name);
     }
-    if !cfg!(target_os = "windows") {
+    if !super::MANAGED_TOOLS {
         return super::system_tool_health("Node.js 22+ or Deno 2.3+", None);
     }
     if deno_path(app_data_dir).is_file() {
@@ -1900,25 +1934,23 @@ async fn tool_version(executable: &Path) -> Option<String> {
 }
 
 async fn validate_windows_executable(path: &Path, title: &str) -> Result<()> {
-    let mut file = tokio::fs::File::open(path)
-        .await
-        .with_context(|| format!("Could not validate {title}."))?;
-    let mut magic = [0_u8; 2];
-    file.read_exact(&mut magic)
-        .await
-        .with_context(|| format!("The {title} download was incomplete."))?;
-    if magic != *b"MZ" {
-        bail!("The {title} download was not a valid Windows executable.");
-    }
-    Ok(())
+    super::prepare_downloaded_executable(path, title).await
 }
 
 fn yt_dlp_path(app_data_dir: &Path) -> PathBuf {
-    app_data_dir.join("tools").join("yt-dlp.exe")
+    let name = if cfg!(target_os = "windows") {
+        "yt-dlp.exe"
+    } else {
+        "yt-dlp"
+    };
+    app_data_dir.join("tools").join(name)
 }
 
 fn deno_path(app_data_dir: &Path) -> PathBuf {
-    app_data_dir.join("tools").join("deno").join("deno.exe")
+    app_data_dir
+        .join("tools")
+        .join("deno")
+        .join(DENO_EXECUTABLE)
 }
 
 fn parse_progress_line(line: &str) -> Option<DownloadProgress> {
@@ -2074,11 +2106,11 @@ mod tests {
     fn deno_archive_extraction_accepts_only_the_exact_safe_entry() {
         let root = temporary_test_directory("deno-zip");
         let valid_archive = root.join("valid.zip");
-        let valid_output = root.join("deno.exe");
+        let valid_output = root.join(super::DENO_EXECUTABLE);
         {
             let file = std::fs::File::create(&valid_archive).unwrap();
             let mut zip = zip::ZipWriter::new(file);
-            zip.start_file("deno.exe", zip::write::SimpleFileOptions::default())
+            zip.start_file(super::DENO_EXECUTABLE, zip::write::SimpleFileOptions::default())
                 .unwrap();
             zip.write_all(b"MZtest executable").unwrap();
             zip.finish().unwrap();
@@ -2091,7 +2123,7 @@ mod tests {
         {
             let file = std::fs::File::create(&unsafe_archive).unwrap();
             let mut zip = zip::ZipWriter::new(file);
-            zip.start_file("../deno.exe", zip::write::SimpleFileOptions::default())
+            zip.start_file(format!("../{}", super::DENO_EXECUTABLE), zip::write::SimpleFileOptions::default())
                 .unwrap();
             zip.write_all(b"MZunsafe").unwrap();
             zip.finish().unwrap();

@@ -25,9 +25,16 @@ use super::{
 };
 
 const SPOTDL_VERSION: &str = "4.5.0";
+#[cfg(target_os = "windows")]
 const SPOTDL_DOWNLOAD_URL: &str =
     "https://github.com/spotDL/spotify-downloader/releases/download/v4.5.0/spotdl-4.5.0-win32.exe";
+#[cfg(target_os = "windows")]
 const SPOTDL_SHA256: &str = "55286c6dccf6adc973e0888a34e69db1a45cce67d2fab231feb785605f499bfc";
+#[cfg(not(target_os = "windows"))]
+const SPOTDL_DOWNLOAD_URL: &str =
+    "https://github.com/spotDL/spotify-downloader/releases/download/v4.5.0/spotdl-4.5.0-linux";
+#[cfg(not(target_os = "windows"))]
+const SPOTDL_SHA256: &str = "78421ad44509465cb04c89e2ff565b1484bec412a033a329431ad22ccb08786a";
 const SPOTDL_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 const FFMPEG_DOWNLOAD_URL: &str =
@@ -852,7 +859,7 @@ where
         .await
         .context("Could not create the Spotify tool data folder.")?;
 
-    if !cfg!(target_os = "windows") {
+    if !super::MANAGED_TOOLS {
         let spotdl = super::system_tool("spotdl")?;
         tool_version(&spotdl, app_data_dir)
             .await
@@ -869,7 +876,7 @@ where
 
     let spotdl = spotdl_path(app_data_dir);
     if !spotdl_is_trusted(&spotdl, app_data_dir).await {
-        let partial = spotdl.with_extension("exe.download");
+        let partial = spotdl.with_extension("download");
         download_verified_asset(
             PinnedAsset {
                 url: SPOTDL_DOWNLOAD_URL,
@@ -969,17 +976,7 @@ where
 }
 
 async fn validate_windows_executable(path: &Path, title: &str) -> Result<()> {
-    let mut file = tokio::fs::File::open(path)
-        .await
-        .with_context(|| format!("Could not validate {title}."))?;
-    let mut magic = [0_u8; 2];
-    file.read_exact(&mut magic)
-        .await
-        .with_context(|| format!("The {title} download was incomplete."))?;
-    if magic != *b"MZ" {
-        bail!("The {title} download was not a valid Windows executable.");
-    }
-    Ok(())
+    super::prepare_downloaded_executable(path, title).await
 }
 
 async fn spotdl_is_trusted(executable: &Path, app_data_dir: &Path) -> bool {
@@ -997,7 +994,7 @@ async fn ffmpeg_is_trusted(executable: &Path) -> bool {
 }
 
 async fn spotdl_health(app_data_dir: &Path) -> ToolHealth {
-    if !cfg!(target_os = "windows") {
+    if !super::MANAGED_TOOLS {
         let version = match super::system_tool("spotdl") {
             Ok(path) => tool_version(&path, app_data_dir).await,
             Err(_) => None,
@@ -1355,7 +1352,12 @@ fn spotdl_root(app_data_dir: &Path) -> PathBuf {
 }
 
 fn spotdl_path(app_data_dir: &Path) -> PathBuf {
-    spotdl_root(app_data_dir).join("spotdl.exe")
+    let name = if cfg!(target_os = "windows") {
+        "spotdl.exe"
+    } else {
+        "spotdl"
+    };
+    spotdl_root(app_data_dir).join(name)
 }
 
 fn ffmpeg_path(app_data_dir: &Path) -> PathBuf {
